@@ -952,7 +952,7 @@ class Output:
             'stocks': [], 'amount_produced': [], 'price': [], 'amount_sold': [],
             'revenue': [], 'profit': [], 'wages_paid': [], 'input_cost': [],
             'emissions': [], 'eco_eff': [], 'innov_investment': [], 'sector': [],
-            'increase_production': [], 'unmet_quantity': []
+            'increase_production': [], 'unmet_quantity': [], 'markup': [], 'start_markup': [], 'unit_cost': []
         }
         construction_data = {
             'month': [], 'firm_id': [], 'region_id': [], 'mun_id': [],
@@ -983,6 +983,10 @@ class Output:
             firms_data['sector'].append(firm.sector)
             firms_data['increase_production'].append(firm.increase_production)
             firms_data['unmet_quantity'].append(float(firm.unmet_quantity))
+            # PRICING 'cost' (NaN under the stock rule, or before the firm switched to it)
+            firms_data['markup'].append(np.nan if firm.markup is None else float(firm.markup))
+            firms_data['start_markup'].append(np.nan if firm.start_markup is None else float(firm.start_markup))
+            firms_data['unit_cost'].append(np.nan if firm.unit_cost is None else float(firm.unit_cost))
             if firm.sector == 'Construction' and not firm.pool:
                 construction_data['month'].append(day)
                 construction_data['firm_id'].append(firm.id)

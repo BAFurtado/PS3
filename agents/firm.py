@@ -1,6 +1,6 @@
 import copy
 import datetime
-from collections import defaultdict
+from collections import defaultdict, deque
 from unicodedata import category
 
 import math
@@ -27,17 +27,25 @@ def plans_sales(firm):
 VT_WAGE_SHARE = 0.06
 
 
-def import_price(params):
-    """Price of a unit bought from the rest of Brazil: P_imp = 1, since the national input coefficients and
-    final-demand shares buy transport margins from Transport"""
-    return 1.0
+def import_price(params, sector=None):
+    """Price of a unit of `sector` bought from the rest of Brazil: P_imp = 1, since the national input coefficients and
+    final-demand shares buy transport margins from Transport, plus the sector's emission tax per unit under PRICING
+    'cost' once the tax is levied (Firm.import_tax, set monthly by Simulation; empty otherwise)"""
+    return 1.0 + Firm.import_tax.get(sector, 0.0)
 
 
 def import_parity(params):
-    """Import-parity price ceiling per tradable sector: P_imp = 1 plus the product's national transport margin
+    """Import-parity price ceiling per tradable sector: P_imp plus the product's national transport margin
     (input/transport_margins.csv)"""
     margins = pd.read_csv('input/transport_margins.csv', sep=';').set_index('sector')['margin']
-    return {s: 1.0 + float(margins[s]) for s in params['TRADABLE_SECTORS']}
+    return {s: import_price(params, s) + float(margins[s]) for s in params['TRADABLE_SECTORS']}
+
+
+def prices_on_cost(firm, params):
+    """Whether the firm prices as a markup over unit cost (PRICING 'cost'): all but the own-account pools and the
+    COST_PRICING_EXCLUDED sectors"""
+    return (params.get('PRICING', 'stock') == 'cost' and not firm.own_account
+            and firm.sector not in params['COST_PRICING_EXCLUDED'])
 
 np.seterr(divide='ignore', invalid='ignore')
 initial_input_sectors = {'Agriculture': 0,
@@ -104,6 +112,14 @@ class Firm:
     sector_productivity = 1.0
     exit_date = None
     exit_reason = None
+    # PRICING 'cost': each taxed sector's emission tax per unit bought from the rest of Brazil (set by Simulation)
+    import_tax = {}
+    # PRICING 'cost': the markup over unit cost (None until the firm switches to the rule) and the markup it started
+    # from; the non-wage cost and output of its last COST_PRICING_WINDOW months, and their ratio (record_unit_cost)
+    markup = None
+    start_markup = None
+    cost_window = None
+    unit_cost = None
 
     def __init__(
             self,
@@ -382,7 +398,7 @@ class Firm:
         # IMPORT_PRICE 'exogenous': imports cost 1, the initial goods price held in real terms, plus freight, whatever
         # local prices do. 'local' (old model): the price of the local seller the firm would have bought from
         exogenous = params.get('IMPORT_PRICE', 'local') == 'exogenous'
-        ext_prices = [1.0] * len(prices) if exogenous else prices
+        ext_prices = [import_price(params, s) for s in sectors] if exogenous else prices
 
         # Compute total money needed
         money_local_inputs = 0.0
@@ -530,11 +546,21 @@ class Firm:
             price_demand_response=0.0,
             price_ceiling=None,
             plan=None,
+            unit_cost=None,
+            half_life=None,
+            markup_ruggedness=None,
     ):
         """ Update prices based on inventory and average prices
             Save signal for the labor market
             plan: the stock target ratio r, for firms that plan on sales (plans_sales). workers_excess = workers whose
-            output exceeds this month's sold plus refused quantity times (1 + r), and r x capacity. """
+            output exceeds this month's sold plus refused quantity times (1 + r), and r x capacity.
+            unit_cost (PRICING 'cost', None otherwise): the inventory rule moves the markup instead of the price, and
+            the price closes part of the gap to (1 + markup) x unit_cost each month, with a half-life of `half_life`
+            months, tradables up to import parity (price_ceiling). The first such month sets the markup to the one
+            the current price implies. markup_ruggedness damps the markup's falls, as price_ruggedness the price's. """
+        on_cost = unit_cost is not None and bool(self.inventory)
+        if on_cost and self.markup is None:
+            self.markup = self.start_markup = max(0.0, self.prices / unit_cost - 1)
         if plan is not None:
             capacity = self.capacity(prod_exponent, prod_magnitude_divisor)
             need = (max((self.goods_sold() + self.unmet_quantity) * (1 + plan), plan * capacity) +
@@ -558,6 +584,8 @@ class Firm:
                 # Firms target a safety-stock buffer above bare productive capacity.
                 target = demand * (1 + inventory_target_ratio) + self.plan_reserve()
                 low_inventory = (self.total_quantity + productive_capacity) <= target
+                # What the inventory rule moves: the price, or under PRICING 'cost' one plus the markup
+                level = 1 + self.markup if on_cost else p.price
                 if low_inventory:
                     self.increase_production = True
                     # Workers needed to close the gap at current output per worker (see LaborMarket.add_growth_posts)
@@ -566,21 +594,37 @@ class Firm:
                         self.workers_needed = math.ceil(max(gap, 0) / (productive_capacity / self.num_employees))
                     else:
                         self.workers_needed = 1
-                    # Rise freely up to avg_prices * (1 + cap); spatial monopoly premium bounded.
-                    ceiling = avg_prices * (1 + price_markup_cap)
-                    if price_ceiling is not None:
-                        ceiling = min(ceiling, price_ceiling)
-                    if p.price < ceiling:
-                        p.price = min(p.price * (1 + delta_price), ceiling)
+                    # Rise freely up to avg_prices * (1 + cap); spatial monopoly premium bounded. Under PRICING 'cost'
+                    # the cap bounds the markup relative to the one the firm started from, so costs pass through whole
+                    if on_cost:
+                        ceiling = (1 + self.start_markup) * (1 + price_markup_cap)
+                    else:
+                        ceiling = avg_prices * (1 + price_markup_cap)
+                        if price_ceiling is not None:
+                            ceiling = min(ceiling, price_ceiling)
+                    if level < ceiling:
+                        level = min(level * (1 + delta_price), ceiling)
                 else:
                     self.increase_production = False  # Lengnick
                     # Fall only if above average, damped by price_ruggedness; never in a month with refused demand
                     if p.price > avg_prices and not refused_share:
-                        p.price *= 1 - delta_price * price_ruggedness
+                        level *= 1 - delta_price * (markup_ruggedness if on_cost else price_ruggedness)
                 # Refused demand raises the price by θ × refused share, beyond PRICE_MARKUP_CAP (which bounds only the
                 # inventory rule): the rationing that labour-bound supply cannot provide
                 if refused_share:
-                    p.price *= 1 + price_demand_response * refused_share
+                    level *= 1 + price_demand_response * refused_share
+                if on_cost:
+                    # Never below unit cost
+                    self.markup = max(0.0, level - 1)
+                else:
+                    p.price = level
+        if on_cost:
+            target_price = (1 + self.markup) * unit_cost
+            if price_ceiling is not None:
+                target_price = min(target_price, price_ceiling)
+            step = 1 - 0.5 ** (1 / half_life)
+            for p in self.inventory.values():
+                p.price += step * (target_price - p.price)
         self.prices = sum(p.price for p in self.inventory.values()) / len(
             self.inventory
         )
@@ -672,6 +716,16 @@ class Firm:
                        - self.taxes_paid
                        - self.input_cost
                        - self.emission_taxes_paid)
+
+    def record_unit_cost(self, window):
+        """PRICING 'cost': add this month's non-wage cost (inputs and emission tax) and output to the last `window`
+        months. unit_cost is their ratio once the window is full and the firm produced in it, else None"""
+        if self.cost_window is None:
+            self.cost_window = deque(maxlen=window)
+        self.cost_window.append((self.input_cost + self.emission_taxes_paid, self.last_produced))
+        cost = sum(c for c, _ in self.cost_window)
+        output = sum(q for _, q in self.cost_window)
+        self.unit_cost = cost / output if len(self.cost_window) == window and output > 0 else None
 
     def pay_taxes(self, regions, tax_firm):
         taxes = (self.revenue - self.wages_paid - self.input_cost) * tax_firm

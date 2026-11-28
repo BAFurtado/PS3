@@ -21,7 +21,7 @@ from world.funds import Funds
 from analysis.money import money_stock_total
 from world.geography import Geography, STATES_CODES, state_string
 from agents import Agent, House
-from agents.firm import Firm, ConstructionFirm, plans_sales, import_parity, import_price
+from agents.firm import Firm, ConstructionFirm, plans_sales, prices_on_cost, import_parity, import_price, emissions
 from world.transport import TransportNetwork
 from world.participation import Participation
 from world.social_transfers import SocialTransfers
@@ -434,6 +434,8 @@ class Simulation:
         pass
 
     def monthly(self):
+        # Before any purchase: under PRICING 'cost', imports from the rest of Brazil carry the emission tax
+        Firm.import_tax = self.import_taxes()
         if self.transport.matrix is not None:
             self.transport.update(self.clock.days)
             # Keep commutes current with the network in force and with house moves
@@ -584,6 +586,13 @@ class Simulation:
         avg_t, avg_n = self.stats.group_prices(self.firms, tradables)
         avg_t, avg_n = avg_t or self.avg_prices, avg_n or self.avg_prices
         parity_ceiling = import_parity(self.PARAMS)
+        # PRICING 'cost': firms record their unit cost from the start and price on it from COST_PRICING_START
+        cost_pricing = self.PARAMS.get('PRICING', 'stock') == 'cost'
+        cost_window = self.PARAMS['COST_PRICING_WINDOW']
+        half_life = self.PARAMS['COST_PRICING_HALF_LIFE']
+        start = self.PARAMS['STARTING_DAY']
+        months_run = (self.clock.days.year - start.year) * 12 + self.clock.days.month - start.month
+        cost_started = months_run >= self.PARAMS['COST_PRICING_START']
         for agent in self.agents.values():
             agent.wage_paid = 0.0
         for firm in self.firms.values():
@@ -603,13 +612,18 @@ class Simulation:
             firm.pay_taxes(self.regions, tax_firm)
             # Profits are after taxes
             firm.calculate_profit()
+            unit_cost = None
+            if cost_pricing and prices_on_cost(firm, self.PARAMS):
+                firm.record_unit_cost(cost_window)
+                if cost_started:
+                    unit_cost = firm.unit_cost
             # Check whether it is necessary to update prices
             tradable = firm.sector in tradables
             firm.decision_on_prices_production(
                 sticky,
                 markup,
                 self.seed_np,
-                self.price_reference(tradable, avg_t, avg_n),
+                self.price_reference(tradable, avg_t, avg_n, firm.sector),
                 prod_exponent,
                 prod_magnitude_divisor,
                 const_cash_flow,
@@ -620,6 +634,9 @@ class Simulation:
                 0.0 if tradable else price_demand_response,
                 parity_ceiling[firm.sector] if tradable else None,
                 plan if plans_sales(firm) else None,
+                unit_cost,
+                half_life,
+                self.PARAMS['COST_PRICING_RUGGEDNESS'],
             )
             firm.invest_eco_efficiency(
                 self.regional_market,
@@ -736,12 +753,24 @@ class Simulation:
         if conf.RUN["PRINT_STATISTICS_AND_RESULTS_DURING_PROCESS"]:
             self.logger.info(self.clock.days)
 
-    def price_reference(self, tradable, avg_t, avg_n):
-        """Reference price of the inventory rule: P_imp under PRICE_ANCHOR 'national', else the average price of the
-        firm's group, tradable (avg_t) or not (avg_n)"""
+    def price_reference(self, tradable, avg_t, avg_n, sector=None):
+        """Reference price of the inventory rule: P_imp of the firm's sector under PRICE_ANCHOR 'national', else the
+        average price of the firm's group, tradable (avg_t) or not (avg_n)"""
         if self.PARAMS.get('PRICE_ANCHOR', 'average') == 'national':
-            return import_price(self.PARAMS)
+            return import_price(self.PARAMS, sector)
         return avg_t if tradable else avg_n
+
+    def import_taxes(self):
+        """PRICING 'cost', once the emission tax is levied: each taxed sector's tax per unit bought from the rest of
+        Brazil, TAX_EMISSION x intensity / EMISSIONS_PARAM, what a unit at P_imp = 1 pays at efficiency 1 (firms
+        outside the ACP do not innovate). Empty otherwise, so P_imp stays 1"""
+        p = self.PARAMS
+        levied = self.clock.days > p['STARTING_DAY'] + datetime.timedelta(p['ECO_POLICY_DAYS'])
+        if p.get('PRICING', 'stock') != 'cost' or not levied or not p['TAX_EMISSION']:
+            return {}
+        exempt = set(p.get('TAX_EXEMPT_SECTORS', []))
+        return {s: p['TAX_EMISSION'] * a / p['EMISSIONS_PARAM']
+                for s, a in zip(emissions.isic_12, emissions.eco) if s not in exempt}
 
     def quarterly(self):
         if conf.RUN["SAVE_DATA_PERIDIOCITY"] == "QUARTERLY":

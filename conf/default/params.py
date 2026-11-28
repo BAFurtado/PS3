@@ -33,6 +33,23 @@ PRICE_MARKUP_CAP = 0.0875
 # Reference price of the inventory rule above. 'national': P_imp, the price of the same good in the rest of Brazil.
 # 'average' (old model): the average price of the firm's group (tradable or not).
 PRICE_ANCHOR = 'national'
+# Price rule (Firm.decision_on_prices_production). 'stock': the inventory rule above moves the price. 'cost': it moves
+# the markup instead, and the price follows (1 + markup) x unit cost, where unit cost is the non-wage cost (inputs and
+# emission tax) per unit produced over the last COST_PRICING_WINDOW months. Wages are a share of value added, so they
+# are not marked up. Each month the price closes part of the gap to that target, with a half-life of
+# COST_PRICING_HALF_LIFE months; tradables stop at import parity. A firm switches to the rule COST_PRICING_START months
+# after STARTING_DAY (within the burn-in), once its window is full, starting from the markup its price then implies;
+# the inventory rule keeps the markup at or above 0 and caps its rises at (1 + starting markup) x (1 + PRICE_MARKUP_CAP).
+# Imports from the rest of Brazil then carry their sector's emission tax (import_price), the policy being national.
+# Construction, Government (COST_PRICING_EXCLUDED) and the own-account pools keep the stock rule.
+# COST_PRICING_RUGGEDNESS damps the markup's falls as PRICE_RUGGEDNESS damps the price's under the stock rule
+# (1: falls as large as rises); 0.5 keeps the NO_POLICY baseline on the stock rule's path (calibrated, 2026-11).
+PRICING = 'cost'
+COST_PRICING_WINDOW = 3
+COST_PRICING_HALF_LIFE = 6
+COST_PRICING_START = 36
+COST_PRICING_RUGGEDNESS = 0.5
+COST_PRICING_EXCLUDED = ['Construction', 'Government']
 # Safety-stock buffer: fraction of monthly sales firms want to hold above productive capacity.
 # Higher values keep more firms in "low inventory" mode → more hiring signals, less deflation risk.
 INVENTORY_TARGET_RATIO = 0.2

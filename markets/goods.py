@@ -416,8 +416,10 @@ class External:
     def export_demand(self):
         """External demand in money per sector: the month-1 export quantity of the trade base (trade_base) times the
         national real GDP index relative to month 1, times (price / P_imp) ** -EXPORTS_PRICE_ELASTICITY, at the
-        sector's price. P_imp = 1. The sector's price is the stock-weighted mean over its stocked firms, or the mean
-        over all its firms when none has stock."""
+        sector's price. P_imp = import_price: 1, plus the sector's emission tax per unit under PRICING 'cost'. The
+        sector's price is the stock-weighted mean over its stocked firms, or the mean over all its firms when none has
+        stock."""
+        from agents.firm import import_price
         params = self.sim.PARAMS
         demand = {}
         self.months += 1
@@ -434,7 +436,9 @@ class External:
                 continue
             price = self.sector_price(firms)
             if price > 0:
-                demand[sector] = quantity * growth * price ** (1 - params['EXPORTS_PRICE_ELASTICITY'])
+                # Money spent: quantity x (price / P_imp) ** -elasticity, times the price
+                p_imp = import_price(params, sector)
+                demand[sector] = quantity * growth * p_imp * (price / p_imp) ** (1 - params['EXPORTS_PRICE_ELASTICITY'])
         return demand
 
     def final_consumption(self):

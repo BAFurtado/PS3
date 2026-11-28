@@ -26,13 +26,20 @@ Modes (cwd = repository root):
         cities=26|sp            city set (default 26)
         part=K/N                the K-th of N contiguous slices of the queue, for N servers (default 1/1)
     python runner_emissions.py calibra CPUS [lam=V1,V2,...] [mu=V1,V2,...] [step=V1,V2,...] [tax=V1,V2,...]
+                                       [pricing=stock,cost] [cost_start=M] [cost_rug=R]
+                                       [scenarios=S1,S2,...] [seeds=I1,I2,...] [cities=C1,C2,...]
                                                       ECO_INVESTMENT_LAMBDA x ECO_INVESTMENT_DISCOUNT x
-                                                      ENVIRONMENTAL_EFFICIENCY_STEP x TAX_EMISSION grid (a list left
-                                                      out keeps its default, tax left out keeps TAX; the tax applies
-                                                      to the taxed scenarios only): NO_POLICY, TAX, TAX_SUBSIDIES in
-                                                      Goiania and Aracaju, seeds 0-1, full horizon, into
-                                                      output/emissions_calibra4/lam_<L>_mu_<M>[_step_<S>][_tax_<T>]/;
-                                                      resumable like lote
+                                                      ENVIRONMENTAL_EFFICIENCY_STEP x TAX_EMISSION x PRICING grid (a
+                                                      list left out keeps its default, tax left out keeps TAX; the tax
+                                                      applies to the taxed scenarios only): NO_POLICY, TAX,
+                                                      TAX_SUBSIDIES in Goiania and Aracaju, seeds 0-1, full horizon,
+                                                      into output/emissions_calibra4/
+                                                      lam_<L>_mu_<M>[_step_<S>][_tax_<T>]
+                                                      [_pricing_cost_cost_start_<M>_cost_rug_<R>]/ (stock: no pricing
+                                                      part, pricing left out: PRICING); resumable
+                                                      like lote. scenarios= and seeds= run a subset of the scenarios
+                                                      and seeds; cities= replaces Goiania and Aracaju (names as in
+                                                      CAPITALS, _ for a space)
     python runner_emissions.py conferir [FOLDER]      finished runs per scenario and city, identity with NO_POLICY
                                                       before the policy start
 
@@ -43,6 +50,7 @@ Local conf/params.py and conf/run.py are ignored: every value comes from conf/de
 import copy
 import datetime
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -98,7 +106,8 @@ CALIBRA_SCENARIOS = ['NO_POLICY', 'TAX', 'TAX_SUBSIDIES']
 # option -> parameter (TAX_EMISSION is set only in the scenarios that levy a tax). step is the efficiency multiplier
 # of a success, as ENVIRONMENTAL_EFFICIENCY_STEP: .995 is a 0.5% cut
 CALIBRA_GRID = {'lam': 'ECO_INVESTMENT_LAMBDA', 'mu': 'ECO_INVESTMENT_DISCOUNT',
-                'step': 'ENVIRONMENTAL_EFFICIENCY_STEP', 'tax': 'TAX_EMISSION'}
+                'step': 'ENVIRONMENTAL_EFFICIENCY_STEP', 'tax': 'TAX_EMISSION', 'pricing': 'PRICING',
+                'cost_start': 'COST_PRICING_START', 'cost_rug': 'COST_PRICING_RUGGEDNESS'}
 
 conf.RUN.update({
     'OUTPUT_PATH': OUTPUT,
@@ -235,45 +244,74 @@ def run(root, items, cpus, manifest_dir, params=None):
 
 
 def calibra_grid(args):
-    """[(folder name, params, tax)] for every combination of the lam=..., mu=..., step=... and tax=... lists. A
-    missing lam or mu keeps its conf/default value. A missing step keeps its default and a missing tax keeps TAX (tax
-    None); either is then left out of the folder name, so folders of earlier sweeps keep their names."""
+    """[(folder name, params, tax)] for every combination of the CALIBRA_GRID option lists (pricing: stock or cost,
+    the others numbers). A missing lam or mu keeps its conf/default value and is still named. A missing pricing keeps
+    PRICING; a cost point always names pricing, cost_start and cost_rug (missing ones at their defaults), a stock point
+    none of them (cost_start and cost_rug do not apply to it). Any other missing option keeps its default (tax: TAX)
+    and is left out of the folder name, so folders of earlier sweeps keep their names. Names follow the order of
+    CALIBRA_GRID."""
     lists = {}
     for a in args:
         k, sep, v = a.partition('=')
         if not sep or k not in CALIBRA_GRID:
             sys.exit('Unknown option {!r}. Options: {}'.format(a, ' '.join(k + '=V1,V2,...' for k in CALIBRA_GRID)))
-        lists[k] = [float(x) for x in v.split(',')]
+        if k == 'pricing':
+            lists[k] = v.split(',')
+            if not set(lists[k]) <= {'stock', 'cost'}:
+                sys.exit('pricing takes stock and/or cost, not {!r}'.format(v))
+        else:
+            lists[k] = [float(x) for x in v.split(',')]
     for k in ('lam', 'mu'):
         lists.setdefault(k, [conf.PARAMS[CALIBRA_GRID[k]]])
-    for k in ('step', 'tax'):
-        lists.setdefault(k, [None])
-    grid = []
-    for lam in lists['lam']:
-        for mu in lists['mu']:
-            for step in lists['step']:
-                for tax in lists['tax']:
-                    params = {'ECO_INVESTMENT_LAMBDA': lam, 'ECO_INVESTMENT_DISCOUNT': mu}
-                    name = 'lam_{}_mu_{}'.format(lam, mu)
-                    if step is not None:
-                        params['ENVIRONMENTAL_EFFICIENCY_STEP'] = step
-                        name += '_step_{}'.format(step)
-                    if tax is not None:
-                        name += '_tax_{}'.format(tax)
-                    grid.append((name, params, tax))
-    return grid
+    lists.setdefault('pricing', [conf.PARAMS['PRICING']])
+    keys = list(CALIBRA_GRID)
+    grid = {}
+    for values in itertools.product(*(lists.get(k, [None]) for k in keys)):
+        point = dict(zip(keys, values))
+        for k in ('cost_start', 'cost_rug'):
+            if point['pricing'] == 'stock':
+                point[k] = None
+            elif point[k] is None:
+                point[k] = float(conf.PARAMS[CALIBRA_GRID[k]])
+        name = '_'.join('{}_{}'.format(k, v) for k, v in point.items()
+                        if v is not None and (k, v) != ('pricing', 'stock'))
+        # The tax is applied by calibra to the taxed scenarios only
+        params = {CALIBRA_GRID[k]: v for k, v in point.items() if v is not None and k != 'tax'}
+        grid[name] = (name, params, point['tax'])
+    return list(grid.values())
 
 
-def calibra(grid, cpus):
-    """CALIBRA_SCENARIOS x CALIBRA_CITIES x CALIBRA_SEEDS for each point of the grid, full horizon, into
+def calibra_subset(args):
+    """The scenarios=S1,S2,..., seeds=I1,I2,... and cities=C1,C2,... options of calibra (default CALIBRA_SCENARIOS,
+    CALIBRA_SEEDS and CALIBRA_CITIES; _ in a city name stands for a space), and the other arguments, for calibra_grid"""
+    scenarios, seeds, cities, rest = CALIBRA_SCENARIOS, CALIBRA_SEEDS, CALIBRA_CITIES, []
+    for a in args:
+        k, _, v = a.partition('=')
+        if k == 'scenarios':
+            scenarios = v.split(',')
+            if not set(scenarios) <= set(SCENARIOS):
+                sys.exit('Unknown scenario in {!r}. Scenarios: {}'.format(v, ' '.join(SCENARIOS)))
+        elif k == 'seeds':
+            seeds = [int(x) for x in v.split(',')]
+        elif k == 'cities':
+            cities = [x.replace('_', ' ') for x in v.split(',')]
+            if not set(cities) <= set(CAPITALS):
+                sys.exit('Unknown city in {!r}. Cities: {}'.format(v, ' '.join(c.replace(' ', '_') for c in CAPITALS)))
+        else:
+            rest.append(a)
+    return scenarios, seeds, cities, rest
+
+
+def calibra(grid, cpus, scenarios=CALIBRA_SCENARIOS, seeds=CALIBRA_SEEDS, cities=CALIBRA_CITIES):
+    """scenarios x cities x seeds for each point of the grid, full horizon, into
     <CALIBRA_ROOT>/lam_<lam>_mu_<mu>[_tax_<tax>]/. The tax applies only to the scenarios that levy one, so NO_POLICY
     stays untaxed. One population per city for the whole sweep, in <CALIBRA_ROOT>/populations/."""
     from main import save_jobs, _run_jobs_parallel
-    items = queue(CALIBRA_CITIES, CALIBRA_SEEDS, CALIBRA_SCENARIOS)
-    prepare_populations(CALIBRA_ROOT, CALIBRA_CITIES)
+    items = queue(cities, seeds, scenarios)
+    prepare_populations(CALIBRA_ROOT, cities)
     jobs = []
     for name, params, tax in grid:
-        for s in CALIBRA_SCENARIOS:
+        for s in scenarios:
             p = dict(params)
             if tax is not None and SCENARIOS[s]['TAX_EMISSION']:
                 p['TAX_EMISSION'] = tax
@@ -282,7 +320,7 @@ def calibra(grid, cpus):
                 [g[0] for g in grid], len(jobs), len(items) * len(grid), cpus)
     save_jobs(CALIBRA_ROOT, jobs, cpus)
     _run_jobs_parallel(jobs, cpus)
-    check_populations(CALIBRA_ROOT, CALIBRA_CITIES)
+    check_populations(CALIBRA_ROOT, cities)
     for name, _, _ in grid:
         logger.info(name)
         summary(os.path.join(CALIBRA_ROOT, name), items)
@@ -378,10 +416,13 @@ if __name__ == '__main__':
         conferir(root, policy_start(test_params))
     elif mode == 'calibra':
         if len(sys.argv) < 4:
-            sys.exit('usage: python runner_emissions.py calibra CPUS [lam=V1,V2,...] [mu=V1,V2,...] [step=V1,V2,...] [tax=V1,V2,...]')
-        grid = calibra_grid(sys.argv[3:])
+            sys.exit('usage: python runner_emissions.py calibra CPUS [lam=V1,V2,...] [mu=V1,V2,...] [step=V1,V2,...] '
+                     '[tax=V1,V2,...] [pricing=stock,cost] [cost_start=M] [cost_rug=R] [scenarios=S1,S2,...] [seeds=I1,I2,...] '
+                     '[cities=C1,C2,...]')
+        scenarios, seeds, cities, rest = calibra_subset(sys.argv[3:])
+        grid = calibra_grid(rest)
         log_to(CALIBRA_ROOT)
-        calibra(grid, int(sys.argv[2]))
+        calibra(grid, int(sys.argv[2]), scenarios, seeds, cities)
         for name, _, _ in grid:
             print('\n==', name)
             conferir(os.path.join(CALIBRA_ROOT, name))
