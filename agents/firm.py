@@ -557,7 +557,7 @@ class Firm:
             unit_cost (PRICING 'cost', None otherwise): the inventory rule moves the markup instead of the price, and
             the price closes part of the gap to (1 + markup) x unit_cost each month, with a half-life of `half_life`
             months, tradables up to import parity (price_ceiling). The first such month sets the markup to the one
-            the current price implies. markup_ruggedness damps the markup's falls, as price_ruggedness the price's. """
+            the current price implies. """
         on_cost = unit_cost is not None and bool(self.inventory)
         if on_cost and self.markup is None:
             self.markup = self.start_markup = max(0.0, self.prices / unit_cost - 1)
