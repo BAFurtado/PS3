@@ -43,6 +43,9 @@ DEMAND_SIGNAL_UNMET = False
 # price, when it revises it (STICKY_PRICES), by θ × refused / (sold + refused), beyond PRICE_MARKUP_CAP, and does not
 # lower it that month. Goods firms only (not Construction). 0 (old model): refusals do not move prices.
 PRICE_DEMAND_RESPONSE = 0.1
+# True: the PRICE_DEMAND_RESPONSE rise stops at the inventory rule's ceiling, avg_prices x (1 + PRICE_MARKUP_CAP), and a
+# price already above it does not rise. False: the rise has no ceiling.
+PRICE_REFUSAL_CAP = False
 # Number of firms consulted before consumption
 SIZE_MARKET = 5
 # A household refused (or served only in part) for lack of stock by the firm it picked tries the other stocked firms of
@@ -102,6 +105,13 @@ CONSTRUCTION_CAPITAL_MONTHS = 12
 # become unemployed, its remaining capital goes to its sector's firms, and it moves to sim.firm_grave. Government never
 # exits; Construction only with no house for sale or under construction. 0 = original, no exit.
 FIRM_EXIT_MONTHS = 6
+# Where entrants go. 'rais': each municipality's mean monthly change in RAIS establishments, placed by region profit
+# and staff, sector from the ACP shares. 'unserved': the same ACP total each month; each entrant's municipality and
+# sector are drawn in proportion to last month's unserved demand there (quantity firms refused times their price, plus
+# household money that HOUSEHOLD_MARKET 'municipality' sent outside a municipality with no stocked firm of the
+# sector), Government and Construction excluded; region within the municipality as 'rais'. With no unserved demand
+# the month follows 'rais'.
+FIRM_ENTRY = 'rais'
 # Builders' output. Other private firms top their stock up to last month's sold plus refused quantity times
 # (1 + INVENTORY_TARGET_RATIO), and to at least INVENTORY_TARGET_RATIO x capacity, within capacity, and shed the
 # workers whose capacity exceeds that need, at most half their staff. 'pipeline': builders produce at capacity and hire and shed on their house pipeline

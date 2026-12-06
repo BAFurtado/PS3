@@ -700,6 +700,7 @@ class Simulation:
         price_markup_cap = self.PARAMS.get("PRICE_MARKUP_CAP", 0.25)
         demand_signal_unmet = self.PARAMS.get("DEMAND_SIGNAL_UNMET", False)
         price_demand_response = self.PARAMS.get("PRICE_DEMAND_RESPONSE", 0.0)
+        price_refusal_cap = self.PARAMS.get("PRICE_REFUSAL_CAP", False)
         tax_transport = self.PARAMS["TAX_TRANSPORT"]
         plan = inventory_target_ratio
         self.avg_prices, _ = self.stats.update_price(self.firms, mid_simulation_calculus=True)
@@ -744,6 +745,7 @@ class Simulation:
                 0.0 if tradable else price_demand_response,
                 parity_ceiling[firm.sector] if tradable else None,
                 plan if plans_sales(firm) else None,
+                price_refusal_cap,
             )
             firm.invest_eco_efficiency(
                 self.regional_market,

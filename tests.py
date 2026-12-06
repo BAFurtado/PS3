@@ -913,16 +913,62 @@ def _hm_case(region):
                           decision_on_consumption=lambda *a: 3.0)
     rm = SimpleNamespace(final_demand={'HouseholdConsumption': {'Trade': 1.0}}, household_no_stock=0.0,
                          household_unserved=0.0, household_import_share={}, monthly_hh_intended=defaultdict(float),
-                         pools=_NO_POOLS)
+                         pools=_NO_POOLS, local_missing=defaultdict(float))
     seed = SimpleNamespace(randint=lambda a, b: 1, sample=None)
+    local = LocalFirms(list, {('Trade', '2222222'): [firms[1]]})
+    local.sectors = {'Trade'}
     Family.consume(fam, rm, seed, None, None, {}, dict(sim.PARAMS, SIZE_MARKET=5), 2010, 1, False, {'Trade': firms},
-                   {('Trade', '2222222'): [firms[1]]})
-    return [round(10 - f.inventory[0].quantity, 9) for f in firms]
+                   local)
+    return [round(10 - f.inventory[0].quantity, 9) for f in firms], dict(rm.local_missing)
 
 
+from markets.goods import LocalFirms  # noqa: E402
 _hm = (_hm_case('2222222001'), _hm_case('3333333001'))
-check("HOUSEHOLD_MARKET 'municipality': local sample from the family's municipality, whole ACP when it has none",
-      _hm == ([0.0, 1.0], [3.0, 0.0]), f"{_hm}")
+check("HOUSEHOLD_MARKET 'municipality': local sample from the family's municipality, whole ACP when it has none, "
+      "and that money recorded as missing in the family's municipality",
+      _hm == (([0.0, 1.0], {}), ([3.0, 0.0], {('3333333', 'Trade'): 3.0})), f"{_hm}")
+
+# FIRM_ENTRY 'unserved': unserved demand by (municipality, sector) is refused quantity times price plus household
+# money sent outside; Government, Construction and pools left out. Entrants keep the ACP total of the RAIS draws and
+# go where demand was unserved; with none, where the RAIS draws put them
+import world.firms as _wf  # noqa: E402
+
+
+def _uf(region, sector, unmet, price, pool=False):
+    return SimpleNamespace(region_id=region, sector=sector, unmet_quantity=unmet, prices=price, pool=pool,
+                           profit=1.0, num_employees=1)
+
+
+_uf_firms = {1: _uf('1111111001', 'Trade', 2.0, 1.5), 2: _uf('1111111002', 'Trade', 1.0, 1.0),
+             3: _uf('2222222001', 'Government', 5.0, 1.0), 4: _uf('2222222001', 'OtherServices', 0.0, 1.0),
+             5: _uf('2222222001', 'Trade', 9.0, 1.0, pool=True)}
+_uf_sim = SimpleNamespace(firms=_uf_firms, regional_market=SimpleNamespace(
+    local_missing={('2222222', 'OtherServices'): 3.0, ('2222222', 'Construction'): 7.0}))
+_ud = dict(_wf.unserved_demand(_uf_sim))
+check("FIRM_ENTRY 'unserved': unserved demand = refused quantity x price + money sent outside, Government, "
+      "Construction and pools out", _ud == {('1111111', 'Trade'): 4.0, ('2222222', 'OtherServices'): 3.0}, f"{_ud}")
+_entered = []
+_enter_saved = _wf.enter
+_wf.enter = lambda s, region, sector=None: _entered.append((region.id[:7], sector))
+try:
+    _deltas = {1111111: 0.0, 2222222: 2.0 / sim.PARAMS['PERCENTAGE_ACTUAL_POP']}
+    _uf_sim.PARAMS = dict(sim.PARAMS, FIRM_ENTRY='unserved')
+    _uf_sim.mun_to_regions = {'1111111': ['1111111001', '1111111002'], '2222222': ['2222222001']}
+    _uf_sim.regions = {r: SimpleNamespace(id=r) for rs in _uf_sim.mun_to_regions.values() for r in rs}
+    _uf_sim.generator = SimpleNamespace(firm_data=SimpleNamespace(avg_monthly_deltas=_deltas))
+    _uf_sim.seed_np = np.random.RandomState(0)
+    _wf.firm_growth(_uf_sim)
+    _with = list(_entered)
+    _entered.clear()
+    _uf_sim.firms = {k: f for k, f in _uf_firms.items() if k in (3, 4)}
+    _uf_sim.regional_market.local_missing = {}
+    _wf.firm_growth(_uf_sim)
+    _none = list(_entered)
+finally:
+    _wf.enter = _enter_saved
+check("FIRM_ENTRY 'unserved': the ACP total of RAIS entrants goes where demand was unserved; with none, where RAIS "
+      "puts it", len(_with) == 2 and set(_with) <= {('1111111', 'Trade'), ('2222222', 'OtherServices')}
+      and _none == [('2222222', None)] * 2, f"{_with}, {_none}")
 
 # Tradable spending no local firm served (refused, or no stocked firm) is bought outside at 1 plus freight and counted
 # as consumption; non-tradable spending refused goes back to savings
@@ -1275,6 +1321,16 @@ for _t in (0.0, 0.5):
     _theta.append(_prod.price)
 check("PRICE_DEMAND_RESPONSE: refused demand raises the price beyond the cap; off keeps the old fall",
       _theta[0] < 1.2 and abs(_theta[1] - 1.2 * (1 + 0.5 * 0.75)) < 1e-12, f"{_theta}")
+# PRICE_REFUSAL_CAP: the refused-demand rise stops at avg x (1 + cap), and a price already above it does not rise
+_rcap = []
+for _start in (1.05, 1.2):
+    _prod.quantity, _prod.price, _f.amount_sold, _f.unmet_quantity = 1e12, _start, 1.0, 3.0
+    _f.decision_on_prices_production(1, 0.1, np.random.RandomState(1), 1.0,
+                                     sim.PARAMS["PRODUCTIVITY_EXPONENT"], sim.PARAMS["PRODUCTIVITY_MAGNITUDE_DIVISOR"],
+                                     price_markup_cap=0.0875, price_demand_response=0.5, price_refusal_cap=True)
+    _rcap.append(_prod.price)
+check("PRICE_REFUSAL_CAP: refused demand raises the price up to avg x (1 + cap) only",
+      abs(_rcap[0] - 1.0875) < 1e-12 and _rcap[1] == 1.2, f"{_rcap}")
 # Tradables: an absolute ceiling below avg × (1 + cap) stops a low-inventory firm's rise at the ceiling
 _parity = []
 for _ceil in (None, 1.3):

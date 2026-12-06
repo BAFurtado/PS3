@@ -40,8 +40,60 @@ class FirmData:
         return num_emp
 
 
+def region_probabilities(regions, firms_by_region):
+    """Probability that an entrant in the municipality starts in each of its regions: half by the regions' mean firm
+    profit (negative counted as 0), half by their mean staff"""
+    avg_profit, avg_n_emp = {}, {}
+    for region_id in regions:
+        firms = firms_by_region[region_id]
+        if firms:
+            avg_profit[region_id] = max(0, sum(f.profit for f in firms)/len(firms))
+            avg_n_emp[region_id] = max(0, sum(f.num_employees for f in firms)/len(firms))
+        else:
+            avg_profit[region_id] = 0
+            avg_n_emp[region_id] = 0
+    region_ps = []
+    sum_profit = sum(avg_profit.values())
+    sum_n_emp = sum(avg_n_emp.values())
+    for region_id in regions:
+        if sum_profit == 0 and sum_n_emp == 0:
+            region_ps.append(0.0001)
+        else:
+            p_profit = avg_profit[region_id]/sum_profit if sum_profit != 0 else 0
+            p_n_emp = avg_n_emp[region_id]/sum_n_emp if sum_n_emp != 0 else 0
+            region_ps.append((p_profit + p_n_emp)/2)
+    return region_ps / np.sum(region_ps)
+
+
+def enter(sim, region, sector=None):
+    """One entrant in region: funded by owners outside the ACP under FIRM_CAPITAL_MONTHS, else with a drawn balance.
+    sector None: drawn from the ACP shares"""
+    if sim.PARAMS.get('FIRM_CAPITAL_MONTHS', 0) > 0:
+        fund_entrant(sim, region, sector)
+        return
+    sectors = None if sector is None else [sector]
+    firm = list(sim.generator.create_firms(1, region, firm_sectors=sectors).values())[0]
+    sim.firms[firm.id] = firm
+    sim.ledger['firm_entry'] += firm.total_balance
+
+
+def unserved_demand(sim):
+    """Last month's unserved demand by (municipality code, sector), Government and Construction excluded: quantity
+    each firm refused times its price, plus household money sent outside a municipality with no stocked firm of the
+    sector (RegionalMarket.local_missing)"""
+    out = defaultdict(float)
+    for f in sim.firms.values():
+        if f.pool or f.sector in ('Government', 'Construction') or f.unmet_quantity <= 0:
+            continue
+        out[(f.region_id[:7], f.sector)] += f.unmet_quantity * f.prices
+    for key, money in getattr(sim.regional_market, 'local_missing', {}).items():
+        if key[1] not in ('Government', 'Construction') and money > 0:
+            out[key] += money
+    return out
+
+
 def firm_growth(sim):
-    """ Create new firms according to average historical growth
+    """ Create new firms according to average historical growth (FIRM_ENTRY)
         Location within the municipality is more likely on regions with growth of profit and employees
         """
 
@@ -49,6 +101,9 @@ def firm_growth(sim):
     firms_by_region = defaultdict(list)
     for firm in sim.firms.values():
         firms_by_region[firm.region_id].append(firm)
+
+    if sim.PARAMS.get('FIRM_ENTRY', 'rais') == 'unserved':
+        return firm_growth_unserved(sim, firms_by_region)
 
     # For each municipality
     for mun_code, regions in sim.mun_to_regions.items():
@@ -61,47 +116,36 @@ def firm_growth(sim):
         if growth <= 0:
             continue
 
-        # Calculate average profit and number of employees for firms in each region
-        avg_profit, avg_n_emp = {}, {}
-        for region_id in regions:
-            firms = firms_by_region[region_id]
-            if firms:
-                # keep non-negative for probabilities
-                avg_profit[region_id] = max(0, sum(f.profit for f in firms)/len(firms))
-                avg_n_emp[region_id] = max(0, sum(f.num_employees for f in firms)/len(firms))
-            else:
-                avg_profit[region_id] = 0
-                avg_n_emp[region_id] = 0
-
-        # Compute probabilities that a firm starts in a region, based on that regions' average
-        # profit and number of employees
-        region_ps = []
-        sum_profit = sum(avg_profit.values())
-        sum_n_emp = sum(avg_n_emp.values())
-        for region_id in regions:
-            if sum_profit == 0 and sum_n_emp == 0:
-                # Small non-zero probability
-                region_ps.append(0.0001)
-            else:
-                # Equally weight probability from profit and number of employees
-                p_profit = avg_profit[region_id]/sum_profit if sum_profit != 0 else 0
-                p_n_emp = avg_n_emp[region_id]/sum_n_emp if sum_n_emp != 0 else 0
-                region_ps.append((p_profit + p_n_emp)/2)
-
-        # Normalize probabilities
-        region_ps = region_ps / np.sum(region_ps)
+        region_ps = region_probabilities(regions, firms_by_region)
 
         # For each new firm, randomly select its region based on the probabilities we computed
         # and then create the new firm
         for _ in range(growth):
             region_id = sim.seed_np.choice(regions, size=1, replace=True, p=region_ps)[0]
-            region = sim.regions[region_id]
-            if sim.PARAMS.get('FIRM_CAPITAL_MONTHS', 0) > 0:
-                fund_entrant(sim, region)
-                continue
-            firm = list(sim.generator.create_firms(1, region).values())[0]
-            sim.firms[firm.id] = firm
-            sim.ledger['firm_entry'] += firm.total_balance
+            enter(sim, sim.regions[region_id])
+
+
+def firm_growth_unserved(sim, firms_by_region):
+    """FIRM_ENTRY 'unserved': the month's ACP total of entrants (the sum of each municipality's 'rais' draw) placed by
+    municipality and sector in proportion to unserved_demand; 'rais' when there is none"""
+    rais = []
+    for mun_code in sim.mun_to_regions:
+        growth = sim.generator.firm_data.avg_monthly_deltas[int(mun_code)] * sim.PARAMS['PERCENTAGE_ACTUAL_POP']
+        growth = round(growth)+int(sim.seed_np.random()<growth-round(growth))
+        rais += [(mun_code, None)] * max(0, growth)
+    if not rais:
+        return
+    demand = {k: v for k, v in unserved_demand(sim).items() if k[0] in sim.mun_to_regions}
+    picks = rais
+    if demand:
+        keys = list(demand)
+        w = np.array([demand[k] for k in keys])
+        picks = [keys[i] for i in sim.seed_np.choice(len(keys), size=len(rais), replace=True, p=w / w.sum())]
+    for mun_code, sector in picks:
+        regions = sim.mun_to_regions[mun_code]
+        region_ps = region_probabilities(regions, firms_by_region)
+        region_id = sim.seed_np.choice(regions, size=1, replace=True, p=region_ps)[0]
+        enter(sim, sim.regions[region_id], sector)
 
 
 def project_floor(sim):
@@ -257,14 +301,15 @@ def pay_out_national(sim):
     sim.profit_share_paid = paid
 
 
-def fund_entrant(sim, region):
-    """A new firm enters in a sector drawn from the SECTOR_SHARES shares with the capital it needs, from owners outside
-    the ACP"""
-    p = sim.generator.sector_shares()
-    if sim.PARAMS.get('GOV_REVISED', False):
-        p = p.drop('Government', errors='ignore')
-        p = p / p.sum()
-    sector = sim.seed_np.choice(list(p.index), p=list(p.values))
+def fund_entrant(sim, region, sector=None):
+    """A new firm enters with the capital it needs, from owners outside the ACP; sector None: drawn from the
+    SECTOR_SHARES shares"""
+    if sector is None:
+        p = sim.generator.sector_shares()
+        if sim.PARAMS.get('GOV_REVISED', False):
+            p = p.drop('Government', errors='ignore')
+            p = p / p.sum()
+        sector = sim.seed_np.choice(list(p.index), p=list(p.values))
     capacity = sector_capacity(sim).get(sector, 0.0)
     need = capital_need(sim, sector, capacity)
     if need <= 0:

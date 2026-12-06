@@ -11,8 +11,9 @@ one (FARE_SUBSIDY gap). The infrastructure capex is not spent in the model (PUBL
 otimizado equals the base run of the same area and seed before START-01. The matrices use trips weights. Teresina
 also runs the three scenarios with area weights (base_area, padrao_area, otimizado_area).
 Settings of every run: CAR_OWNERSHIP census2022, LOCATION_CHOICE logit, VACANCY_SCOPE region, TRANSPORT_MONEY fare,
-RENT_LEVEL census_ap, HOUSING_BIDDING filatova, LABOUR_FLOWS education, COMMUTE_ACCEPTANCE census2022 (acceptance=
-option), the other settings at the code defaults. Seeds SEED + i (i = 0-9,
+RENT_LEVEL census_ap, HOUSING_BIDDING filatova, LABOUR_FLOWS education, MCMV_ALLOCATION metro, MCMV_COMMISSION,
+SECTOR_DECK municipality, HOUSEHOLD_MARKET municipality, HOUSEHOLD_RETRY, DEMAND_SIGNAL_UNMET, FIRM_ENTRY unserved,
+PRICE_REFUSAL_CAP, COMMUTE_ACCEPTANCE census2022 (acceptance= option), the other settings at the code defaults. Seeds SEED + i (i = 0-9,
 the seeds of runner_mcmv2026). Saved: stats, regional, and the parquet files of the save= option every January
 (default agents, families, houses and firms).
 
@@ -68,6 +69,11 @@ COMMON = {
     'MCMV_ALLOCATION': 'metro',
     'MCMV_COMMISSION': True,
     'SECTOR_DECK': 'municipality',
+    'HOUSEHOLD_MARKET': 'municipality',
+    'HOUSEHOLD_RETRY': True,
+    'DEMAND_SIGNAL_UNMET': True,
+    'FIRM_ENTRY': 'unserved',
+    'PRICE_REFUSAL_CAP': True,
 }
 ACCEPTANCE = 'census2022'
 SAVE_DEFAULT = ['agents', 'family', 'house', 'firms']

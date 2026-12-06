@@ -397,7 +397,12 @@ class Family:
 
             sector_firms = firms_by_sector.get(sector)
             if local_firms is not None:
-                sector_firms = local_firms.get((sector, self.region_id[:7])) or sector_firms
+                mun = self.region_id[:7]
+                local = local_firms.get((sector, mun))
+                if local:
+                    sector_firms = local
+                elif sector in local_firms.sectors:
+                    regional_market.local_missing[(mun, sector)] += money_this_sector
             if not sector_firms:
                 regional_market.household_no_stock += money_this_sector
                 if sector in shortage_sectors:

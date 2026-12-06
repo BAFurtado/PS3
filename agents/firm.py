@@ -521,11 +521,14 @@ class Firm:
             price_demand_response=0.0,
             price_ceiling=None,
             plan=None,
+            price_refusal_cap=False,
     ):
         """ Update prices based on inventory and average prices
             Save signal for the labor market
             plan: the stock target ratio r, for firms that plan on sales (plans_sales). workers_excess = workers whose
-            output exceeds this month's sold plus refused quantity times (1 + r), and r x capacity. """
+            output exceeds this month's sold plus refused quantity times (1 + r), and r x capacity.
+            price_refusal_cap: the refused-demand rise stops at avg_prices x (1 + price_markup_cap) (and price_ceiling),
+            and a price above that does not rise. """
         if plan is not None:
             capacity = self.capacity(prod_exponent, prod_magnitude_divisor)
             need = (max((self.goods_sold() + self.unmet_quantity) * (1 + plan), plan * capacity) +
@@ -571,7 +574,13 @@ class Firm:
                 # Refused demand raises the price by θ × refused share, beyond PRICE_MARKUP_CAP (which bounds only the
                 # inventory rule): the rationing that labour-bound supply cannot provide
                 if refused_share:
-                    p.price *= 1 + price_demand_response * refused_share
+                    raised = p.price * (1 + price_demand_response * refused_share)
+                    if price_refusal_cap:
+                        cap = avg_prices * (1 + price_markup_cap)
+                        if price_ceiling is not None:
+                            cap = min(cap, price_ceiling)
+                        raised = max(p.price, min(raised, cap))
+                    p.price = raised
         self.prices = sum(p.price for p in self.inventory.values()) / len(
             self.inventory
         )

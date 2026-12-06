@@ -41,6 +41,11 @@ def read_technical_matrix(mun_codes):
     return local_local, ext_local, local_ext.fillna(0.0), ext_ext.fillna(0.0)
 
 
+class LocalFirms(defaultdict):
+    """{(sector, municipality code): stocked firms} for the HOUSEHOLD_LOCAL_SECTORS listed in .sectors"""
+    sectors = frozenset()
+
+
 def household_refused_coverable(firms):
     """Household quantity refused for lack of stock that the leftover stock of the same sector could have covered:
     sum over sectors of min(refused, leftover). Goods firms only, as unmet_household. Diagnostic of matching: a
@@ -86,6 +91,9 @@ class RegionalMarket:
         self.monthly_hh_intended = defaultdict(float)
         # world.own_account.OwnAccountPools
         self.pools = None
+        # HOUSEHOLD_MARKET 'municipality': household money this month for a local sector that found no stocked firm of
+        # it in the family's municipality and went to the whole ACP, {(municipality code, sector): money}
+        self.local_missing = defaultdict(float)
         self.monthly_gov_consumption = defaultdict(float)
         # Diagnostic: household money this month that found no firm of the sector with stock (Family.consume)
         self.household_no_stock = 0.0
@@ -144,9 +152,11 @@ class RegionalMarket:
         }
         # HOUSEHOLD_MARKET 'municipality': {(sector, municipality code): stocked firms} for HOUSEHOLD_LOCAL_SECTORS
         local_firms = None
+        self.local_missing = defaultdict(float)
         if self.sim.PARAMS.get('HOUSEHOLD_MARKET', 'acp') == 'municipality':
             local = set(self.sim.PARAMS['HOUSEHOLD_LOCAL_SECTORS'])
-            local_firms = defaultdict(list)
+            local_firms = LocalFirms(list)
+            local_firms.sectors = local
             for sector in local:
                 for f in firms_by_sector.get(sector, ()):
                     local_firms[(sector, f.region_id[:7])].append(f)
