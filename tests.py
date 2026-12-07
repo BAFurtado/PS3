@@ -1980,6 +1980,27 @@ check("Payout: firms end at their buffer, investment rate to the fund and the re
       f"paid {_po_paid:.2f}, buffer {_po_at_buffer}, split {_po_split}, ledger {_po_cons1}/{_po_cons2}, "
       f"spent {_po_spent:.2f} of {_po_fund:.2f}, imports {_po_imp0 - sim.ledger['imports']:.2f}, entry {_po_entry}")
 
+# UNSTAFFED_BUFFER: an unstaffed entrant keeps its capital through the payout; off, the payout takes all of it
+_ub_saved = (sim.PARAMS.get('UNSTAFFED_BUFFER', False), sim.investment_fund, dict(sim.ledger),
+             {f.id: f.total_balance for f in sim.firms.values()})
+_ub_kept = {}
+for _ub_on in (True, False):
+    sim.PARAMS['UNSTAFFED_BUFFER'] = _ub_on
+    _ub_new = fund_entrant(sim, next(iter(sim.regions.values())), 'Trade')
+    _ub_cap = _ub_new.total_balance if _ub_new is not None else 0.0
+    pay_out_national(sim)
+    _ub_kept[_ub_on] = (_ub_cap, _ub_new.total_balance if _ub_new is not None else None)
+    if _ub_new is not None:
+        del sim.firms[_ub_new.id]
+sim.PARAMS['UNSTAFFED_BUFFER'], sim.investment_fund = _ub_saved[:2]
+sim.ledger.clear()
+sim.ledger.update(_ub_saved[2])
+for _ub_id, _ub_b in _ub_saved[3].items():
+    sim.firms[_ub_id].total_balance = _ub_b
+check("UNSTAFFED_BUFFER: an unstaffed entrant keeps its capital through the payout; off, it is paid out",
+      _ub_kept[True][0] > 0 and np.isclose(_ub_kept[True][1], _ub_kept[True][0]) and _ub_kept[False][1] == 0.0,
+      f"{_ub_kept}")
+
 # Public headcount: the residence-based Census file, restricted to the run's municipalities
 _gh_saved = sim.PARAMS.get('GOV_HEADCOUNT', 'pnad')
 sim.PARAMS['GOV_HEADCOUNT'] = 'census'

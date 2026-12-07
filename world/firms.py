@@ -282,8 +282,10 @@ def size_initial_capital(sim):
 
 def pay_out_national(sim):
     """Each private firm's cash above its capital buffer (a builder's cash net of wages already owed) leaves it; the
-    investment rate of it goes to the ACP's investment fund, the rest to owners outside"""
+    investment rate of it goes to the ACP's investment fund, the rest to owners outside. UNSTAFFED_BUFFER: a firm with
+    no capacity value (no staff) keeps the buffer of its sector's median capacity, the scale of an entrant's capital"""
     pe, pd_ = sim.PARAMS['PRODUCTIVITY_EXPONENT'], sim.PARAMS['PRODUCTIVITY_MAGNITUDE_DIVISOR']
+    medians = sector_capacity(sim) if sim.PARAMS.get('UNSTAFFED_BUFFER', False) else {}
     paid = 0.0
     for firm in sim.firms.values():
         if firm.sector == 'Government':
@@ -291,7 +293,8 @@ def pay_out_national(sim):
         if firm.pool:
             continue
         cash = firm.free_cash() if firm.sector == 'Construction' else firm.total_balance
-        excess = cash - capital_need(sim, firm.sector, firm.capacity_value(pe, pd_))
+        capacity = firm.capacity_value(pe, pd_) or medians.get(firm.sector, 0.0)
+        excess = cash - capital_need(sim, firm.sector, capacity)
         if excess > 0:
             firm.total_balance -= excess
             paid += excess

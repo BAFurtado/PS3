@@ -104,6 +104,10 @@ FIRE_UNPAID_MONTHS = 3
 # month as investment demand with the national FBCF composition (final_demand.csv), the rest goes to owners outside
 # the ACP (money_profits_out); entrants' capital comes from those owners (money_firm_entry).
 FIRM_CAPITAL_MONTHS = 3
+# With FIRM_CAPITAL_MONTHS > 0: True, the monthly payout leaves a firm with no staff (an entrant before its first hire,
+# or a firm that lost its staff) the buffer of its sector's median staffed firm, the capital an entrant receives.
+# False: its buffer is zero, so the payout takes all its cash.
+UNSTAFFED_BUFFER = False
 # With FIRM_CAPITAL_MONTHS > 0: a construction firm's capital in months of its cost, and at least one median project
 # (land plus the wages it advances before the first sale). Builders have no production credit and a 2-3 year project
 # cycle, so they hold more than other firms. Their land purchases are recovered from revenue before wages over
