@@ -13,7 +13,7 @@ also runs the three scenarios with area weights (base_area, padrao_area, otimiza
 Settings of every run: CAR_OWNERSHIP census2022, LOCATION_CHOICE logit, VACANCY_SCOPE region, TRANSPORT_MONEY fare,
 RENT_LEVEL census_ap, HOUSING_BIDDING filatova, LABOUR_FLOWS education, MCMV_ALLOCATION metro, MCMV_COMMISSION,
 SECTOR_DECK municipality, HOUSEHOLD_MARKET distance, HOUSEHOLD_RETRY, DEMAND_SIGNAL_UNMET, FIRM_ENTRY unserved,
-PRICE_REFUSAL_CAP, UNSTAFFED_BUFFER, COMMUTE_ACCEPTANCE census2022 (acceptance= option), the other settings at the code defaults. Seeds SEED + i (i = 0-9,
+PRICE_REFUSAL_CAP, UNSTAFFED_BUFFER, STARTUP_JOBS census, STARTUP_FIRMS census, COMMUTE_ACCEPTANCE census2022 (acceptance= option), the other settings at the code defaults. Seeds SEED + i (i = 0-9,
 the seeds of runner_mcmv2026). Saved: stats, regional, and the parquet files of the save= option every January
 (default agents, families, houses and firms).
 
@@ -75,6 +75,8 @@ COMMON = {
     'FIRM_ENTRY': 'unserved',
     'PRICE_REFUSAL_CAP': True,
     'UNSTAFFED_BUFFER': True,
+    'STARTUP_JOBS': 'census',
+    'STARTUP_FIRMS': 'census',
 }
 ACCEPTANCE = 'census2022'
 SAVE_DEFAULT = ['agents', 'family', 'house', 'firms']
