@@ -53,10 +53,18 @@ SIZE_MARKET = 5
 # rest goes back to savings. Refused quantity stays recorded at each firm that refused it (its demand signal).
 HOUSEHOLD_RETRY = False
 # 'municipality': for HOUSEHOLD_LOCAL_SECTORS a household draws its SIZE_MARKET firms from the stocked firms of its own
-# municipality, and from the whole ACP when its municipality has none. 'acp': from the whole ACP for every sector.
+# municipality, and from the whole ACP when its municipality has none. 'distance': for HOUSEHOLD_LOCAL_SECTORS it
+# draws them from the stocked firms of the whole ACP without replacement, with weight
+# exp(-HOUSEHOLD_DISTANCE_DECAY x km + HOUSEHOLD_MUNICIPALITY_WEIGHT x [firm in the household's municipality]), km in a
+# straight line from the centroid of the household's region. 'acp': uniformly from the whole ACP for every sector.
 HOUSEHOLD_MARKET = 'acp'
-# Sectors bought in the household's municipality under HOUSEHOLD_MARKET 'municipality'
+# Sectors bought under HOUSEHOLD_MARKET 'municipality' and 'distance'
 HOUSEHOLD_LOCAL_SECTORS = ['Trade', 'OtherServices']
+# Per km, by sector, and the log weight of the household's own municipality, by sector: maximum likelihood over
+# home-based trips of São Paulo OD 2017 (Trade: shopping trips to commerce jobs; OtherServices: health, personal and meal
+# trips to personal, food and health service jobs), private/analysis/enmu/od_sp2017_decay.py
+HOUSEHOLD_DISTANCE_DECAY = {'Trade': 0.396, 'OtherServices': 0.236}
+HOUSEHOLD_MUNICIPALITY_WEIGHT = {'Trade': 1.508, 'OtherServices': 1.828}
 # Number of firms to buy from in the INTERMEDIATE market
 INTERMEDIATE_SIZE_MARKET = 10
 # Frequency firms enter the market

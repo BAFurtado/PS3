@@ -329,10 +329,11 @@ class Family:
         return consumption
 
     def consume(self, regional_market, seed, seed_np, central, regions, params, year, month,
-                if_origin, firms_by_sector, local_firms=None):
+                if_origin, firms_by_sector, local_firms=None, sampled=None):
         """Consumption from goods and services firms, based on criteria of price or distance. With local_firms
         ({(sector, municipality code): stocked firms}), the sample of a sector listed there comes from the family's
-        municipality when it has such firms.
+        municipality when it has such firms. With sampled ({(sector, family id): firms}), the sample of a sector listed
+        there is the family's entry.
         Family general consumption depends on its permanent income, based on members wages, working life expectancy
         and real estate and savings interest
         """
@@ -417,7 +418,9 @@ class Family:
 
             n_firms = len(sector_firms)
 
-            if n_firms <= size_market:
+            if sampled is not None and sector in sampled.sectors:
+                market = sampled[(sector, self.id)]
+            elif n_firms <= size_market:
                 market = sector_firms
             else:
                 market = seed.sample(sector_firms, size_market)

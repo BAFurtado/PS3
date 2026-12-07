@@ -928,6 +928,51 @@ check("HOUSEHOLD_MARKET 'municipality': local sample from the family's municipal
       "and that money recorded as missing in the family's municipality",
       _hm == (([0.0, 1.0], {}), ([3.0, 0.0], {('3333333', 'Trade'): 3.0})), f"{_hm}")
 
+# HOUSEHOLD_MARKET 'distance': samples drawn without replacement by distance and municipality weight; the family buys
+# from its sample
+from markets.goods import distance_samples, DistanceSamples  # noqa: E402
+
+
+def _ds_firm(fid, lon, region, price=1.0):
+    f = _ShelfFirm(fid, price, 10.0)
+    f.address, f.region_id = SimpleNamespace(x=lon, y=0.0), region
+    return f
+
+
+_ds_firms = [_ds_firm('near', 0.01, '1111111001'), _ds_firm('far', 0.5, '1111111002'),
+             _ds_firm('other_mun', 0.01, '2222222001')]
+_ds_fams = {i: SimpleNamespace(id=i, region_id='1111111001') for i in range(200)}
+_ds_cent = {'1111111001': (0.0, 0.0)}
+
+
+def _ds(size, beta, mu):
+    return distance_samples(_ds_fams, _ds_cent, {'Trade': _ds_firms},
+                            dict(SIZE_MARKET=size, HOUSEHOLD_LOCAL_SECTORS=['Trade'],
+                                 HOUSEHOLD_DISTANCE_DECAY={'Trade': beta}, HOUSEHOLD_MUNICIPALITY_WEIGHT={'Trade': mu}),
+                            np.random.RandomState(0))
+
+
+_ds_a, _ds_b, _ds_c = _ds(1, 0.0, 50.0), _ds(1, 50.0, 0.0), _ds(3, 0.0, 0.0)
+_ds_first = [v[0].id for v in _ds(1, 0.0, 0.0).values()]
+_ds_far = _ds_first.count('far') / len(_ds_first)
+check("HOUSEHOLD_MARKET 'distance': a large municipality weight samples the same-municipality firms, a large decay the "
+      "nearest, no weights about uniform; samples have no repeats",
+      {v[0].id for v in _ds_a.values()} == {'near', 'far'} and {v[0].id for v in _ds_b.values()} <= {'near', 'other_mun'}
+      and all(sorted(f.id for f in v) == ['far', 'near', 'other_mun'] for v in _ds_c.values())
+      and 0.2 < _ds_far < 0.47, f"{_ds_far}")
+_ds_fam = SimpleNamespace(id=7, savings=0.0, house=SimpleNamespace(address=None, _firm_distances={}),
+                          region_id='1111111001', average_utility=0.0, decision_on_consumption=lambda *a: 2.0)
+_ds_rm = SimpleNamespace(final_demand={'HouseholdConsumption': {'Trade': 1.0}}, household_no_stock=0.0,
+                         household_unserved=0.0, household_import_share={}, monthly_hh_intended=defaultdict(float),
+                         pools=_NO_POOLS)
+_ds_s = DistanceSamples({('Trade', 7): [_ds_firms[1]]})
+_ds_s.sectors = {'Trade'}
+Family.consume(_ds_fam, _ds_rm, SimpleNamespace(randint=lambda a, b: 1, sample=None), None, None, {},
+               dict(sim.PARAMS, SIZE_MARKET=5), 2010, 1, False, {'Trade': _ds_firms}, None, _ds_s)
+check("HOUSEHOLD_MARKET 'distance': the family buys from its own sample",
+      [round(10 - f.inventory[0].quantity, 9) for f in _ds_firms] == [0.0, 2.0, 0.0],
+      f"{[f.inventory[0].quantity for f in _ds_firms]}")
+
 # FIRM_ENTRY 'unserved': unserved demand by (municipality, sector) is refused quantity times price plus household
 # money sent outside; Government, Construction and pools left out. Entrants keep the ACP total of the RAIS draws and
 # go where demand was unserved; with none, where the RAIS draws put them

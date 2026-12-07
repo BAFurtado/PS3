@@ -46,6 +46,52 @@ class LocalFirms(defaultdict):
     sectors = frozenset()
 
 
+class DistanceSamples(dict):
+    """{(sector, family id): the family's sample of stocked firms} for the HOUSEHOLD_LOCAL_SECTORS listed in .sectors"""
+    sectors = frozenset()
+
+
+EARTH_RADIUS_KM = 6371.0
+
+
+def distance_samples(families, centroids, firms_by_sector, params, seed_np):
+    """HOUSEHOLD_MARKET 'distance': for each sector of HOUSEHOLD_LOCAL_SECTORS and each family, SIZE_MARKET stocked
+    firms of the ACP drawn without replacement, each draw with probability proportional to
+    exp(-beta d + mu [firm in the family's municipality]) over the firms not yet drawn. d is the straight-line km from
+    the centroid of the family's region to the firm (equirectangular projection at the centroid's latitude), beta the
+    sector's HOUSEHOLD_DISTANCE_DECAY and mu its HOUSEHOLD_MUNICIPALITY_WEIGHT. centroids: {region id: (lon, lat)}.
+    The sample is in order of draw (largest log weight plus Gumbel noise first)."""
+    size = int(params['SIZE_MARKET'])
+    sectors = params['HOUSEHOLD_LOCAL_SECTORS']
+    by_region = defaultdict(list)
+    for family in families.values():
+        by_region[family.region_id].append(family.id)
+    samples = DistanceSamples()
+    samples.sectors = frozenset(sectors)
+    for sector in sectors:
+        firms = firms_by_sector.get(sector)
+        if not firms:
+            continue
+        lon = np.radians([f.address.x for f in firms])
+        lat = np.radians([f.address.y for f in firms])
+        mun = np.array([f.region_id[:7] for f in firms])
+        beta = params['HOUSEHOLD_DISTANCE_DECAY'][sector]
+        mu = params['HOUSEHOLD_MUNICIPALITY_WEIGHT'][sector]
+        k = min(size, len(firms))
+        for region_id in sorted(by_region):
+            ids = by_region[region_id]
+            c_lon, c_lat = np.radians(centroids[region_id])
+            d = EARTH_RADIUS_KM * np.hypot((lon - c_lon) * np.cos(c_lat), lat - c_lat)
+            log_w = -beta * d + mu * (mun == region_id[:7])
+            keys = log_w[None, :] + seed_np.gumbel(size=(len(ids), len(firms)))
+            top = np.argpartition(-keys, k - 1, axis=1)[:, :k] if k < len(firms) else \
+                np.tile(np.arange(len(firms)), (len(ids), 1))
+            order = np.take_along_axis(top, np.argsort(-np.take_along_axis(keys, top, axis=1), axis=1), axis=1)
+            for family_id, idx in zip(ids, order):
+                samples[(sector, family_id)] = [firms[i] for i in idx]
+    return samples
+
+
 def household_refused_coverable(firms):
     """Household quantity refused for lack of stock that the leftover stock of the same sector could have covered:
     sum over sectors of min(refused, leftover). Goods firms only, as unmet_household. Diagnostic of matching: a
@@ -94,6 +140,8 @@ class RegionalMarket:
         # HOUSEHOLD_MARKET 'municipality': household money this month for a local sector that found no stocked firm of
         # it in the family's municipality and went to the whole ACP, {(municipality code, sector): money}
         self.local_missing = defaultdict(float)
+        # HOUSEHOLD_MARKET 'distance': {region id: (lon, lat) of the region's centroid}, filled at the first month
+        self.region_centroids = None
         self.monthly_gov_consumption = defaultdict(float)
         # Diagnostic: household money this month that found no firm of the sector with stock (Family.consume)
         self.household_no_stock = 0.0
@@ -150,10 +198,19 @@ class RegionalMarket:
             sector: [f for f in firms if f.inventory[0].quantity > 0]
             for sector, firms in sector_map.items()
         }
-        # HOUSEHOLD_MARKET 'municipality': {(sector, municipality code): stocked firms} for HOUSEHOLD_LOCAL_SECTORS
+        # HOUSEHOLD_MARKET 'distance': each family's sample of HOUSEHOLD_LOCAL_SECTORS firms. 'municipality':
+        # {(sector, municipality code): stocked firms} for HOUSEHOLD_LOCAL_SECTORS
         local_firms = None
+        sampled = None
         self.local_missing = defaultdict(float)
-        if self.sim.PARAMS.get('HOUSEHOLD_MARKET', 'acp') == 'municipality':
+        household_market = self.sim.PARAMS.get('HOUSEHOLD_MARKET', 'acp')
+        if household_market == 'distance':
+            if self.region_centroids is None:
+                self.region_centroids = {r_id: (r.addresses.centroid.x, r.addresses.centroid.y)
+                                         for r_id, r in self.sim.regions.items()}
+            sampled = distance_samples(self.sim.families, self.region_centroids, firms_by_sector, self.sim.PARAMS,
+                                       self.sim.seed_np)
+        elif household_market == 'municipality':
             local = set(self.sim.PARAMS['HOUSEHOLD_LOCAL_SECTORS'])
             local_firms = LocalFirms(list)
             local_firms.sectors = local
@@ -173,7 +230,8 @@ class RegionalMarket:
                 self.sim.clock.months,
                 self.if_origin,
                 firms_by_sector,
-                local_firms
+                local_firms,
+                sampled
             )
             for key, value in consumption.items():
                 self.monthly_hh_consumption[key] += value
