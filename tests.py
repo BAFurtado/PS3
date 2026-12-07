@@ -2602,6 +2602,61 @@ _hs_lm.candidates = []
 check("HIRING_SAMPLE 'commute_only': no acceptance draw after the commute-weighted sample",
       _hs_out == {'commute': False, 'commute_only': True}, f"hired {_hs_out}")
 
+# HIRING_SAMPLE_DECAY raises the sample weights P(t) to its power; HIRING_SAMPLE_STARTUP applies only while
+# labor_market.startup is set: 'commute_only' there skips the acceptance draw that 'metro' keeps. The random states are
+# restored after, so later tests draw as before
+_hd_rng = (_hs_lm.seed.getstate(), _hs_lm.seed_np.get_state())
+sim.transport = _ap_ns(matrix=None, minutes_between=lambda o, d, car=False: 5.0 if o == _hs_home else 90.0)
+sim.commute_acceptance = _ap_ns(probability=lambda m, r, car=False: 0.5 if m < 30 else 0.25)
+_hd_w = {}
+for _k in (1.0, 2.0):
+    sim.PARAMS['HIRING_SAMPLE_DECAY'] = _k
+    _hd_g, _hd_f = _hs_lm.commute_sampler([_hs_near, _hs_far[0]])
+    _hd_w[_k] = list(_hd_f(_hs_firm.region_id)[_hd_g])
+sim.PARAMS['HIRING_SAMPLE_DECAY'] = 1.0
+sim.transport = _ap_ns(matrix=None, minutes_between=lambda o, d, car=False: 90.0)
+sim.commute_acceptance = _ap_ns(probability=lambda m, r, car=False: 1e-9)
+sim.PARAMS['HIRING_SAMPLE_SIZE'], sim.PARAMS['HIRING_SAMPLE'] = 1, 'metro'
+sim.PARAMS['HIRING_SAMPLE_STARTUP'] = 'commute_only'
+_hd_out = {}
+for _st in (False, True):
+    _hs_lm.startup = _st
+    _hs_lm.candidates = [_hs_far[0]]
+    _hs_lm.on_the_job = set()
+    _hs_lm.matching_firm_offers([(_hs_firm, 1.0)], sim.PARAMS)
+    _hd_out[_st] = _hs_far[0].firm_id == _hs_firm.id
+    if _hd_out[_st]:
+        _hs_firm.obit(_hs_far[0])
+        _hs_far[0].firm_id = None
+_hs_lm.startup = False
+sim.PARAMS['HIRING_SAMPLE_STARTUP'] = None
+_hs_lm.seed.setstate(_hd_rng[0])
+_hs_lm.seed_np.set_state(_hd_rng[1])
+sim.transport, sim.commute_acceptance, sim.PARAMS['HIRING_SAMPLE_SIZE'] = _hs_saved[:3]
+if _hs_saved[3] is None:
+    del sim.PARAMS['HIRING_SAMPLE']
+else:
+    sim.PARAMS['HIRING_SAMPLE'] = _hs_saved[3]
+_hs_lm.candidates = []
+# HIRING_SAMPLE 'gravity': weight exp(-beta t + mu [same municipality]), beta and mu of the run's ACP or 'default'
+_gv_saved = (sim.transport, sim.PARAMS.get('HIRING_TIME_DECAY'), sim.PARAMS.get('HIRING_MUNICIPALITY_WEIGHT'))
+_gv_home = lambda r: _ap_ns(region_id=r)
+_gv_c = [_ap_ns(family=_ap_ns(house=_gv_home(r)), has_car=False) for r in ('1111111002', '2222222001', '1111111003')]
+sim.transport = _ap_ns(matrix=None, minutes_between=lambda o, d, car=False: 30.0 if o == '1111111003' else 10.0)
+sim.PARAMS['HIRING_TIME_DECAY'] = {'default': 0.05}
+sim.PARAMS['HIRING_MUNICIPALITY_WEIGHT'] = {sim.PARAMS['PROCESSING_ACPS'][0]: 2.0, 'default': 9.0}
+_gv_g, _gv_f = _hs_lm.commute_sampler(_gv_c, 'gravity')
+_gv_w = _gv_f('1111111001')[_gv_g]
+sim.transport = _gv_saved[0]
+sim.PARAMS['HIRING_TIME_DECAY'], sim.PARAMS['HIRING_MUNICIPALITY_WEIGHT'] = _gv_saved[1:]
+check("HIRING_SAMPLE 'gravity': same-municipality seeker weighs exp(mu) times the other, 20 more minutes exp(-20 beta)",
+      np.isclose(_gv_w[0] / _gv_w[1], np.exp(2.0)) and np.isclose(_gv_w[2] / _gv_w[0], np.exp(-0.05 * 20)),
+      f"weights {_gv_w}")
+
+check("HIRING_SAMPLE_DECAY powers the sample weights; HIRING_SAMPLE_STARTUP applies in the start-up rounds only",
+      _hd_w == {1.0: [0.5, 0.25], 2.0: [0.25, 0.0625]} and _hd_out == {False: False, True: True},
+      f"weights {_hd_w}, hired {_hd_out}")
+
 # TRANSPORT_BASE 'census2022': transit states times the transit ratio, car times the private ratio, zero matrix minutes
 # replaced by the Census minutes of the flow
 from world.transport import census_scale as _cs

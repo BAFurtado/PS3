@@ -221,8 +221,23 @@ HIRING_RULE = 'score'
 # P(t) of the COMMUTE_ACCEPTANCE curve, t the seeker's one-way minutes to the firm. 'metro': every seeker in the metro
 # with equal weight. 'commute_only': the 'commute' sample, a score without the commute term (CB_COMMUTING 0) and no
 # acceptance draw, so a posting takes its sampled seekers in draw order. 'commute' and 'commute_only' need
-# COMMUTE_ACCEPTANCE.
+# COMMUTE_ACCEPTANCE. 'gravity': each posting draws its seekers without replacement with weight
+# exp(-HIRING_TIME_DECAY x minutes + HIRING_MUNICIPALITY_WEIGHT x [seeker lives in the firm's municipality]), minutes
+# by car for car owners, with no commute term in the score and no acceptance draw; needs a travel-time matrix.
 HIRING_SAMPLE = 'metro'
+# Per minute and the log weight of the firm's own municipality, by ACP ('default': the others), for HIRING_SAMPLE
+# 'gravity': doubly constrained gravity model of Census 2022 home-work flows (commuters returning daily, minutes under
+# TRANSPORT_BASE 'census2022'), private/analysis/enmu/census2022_work_choice.py. Manaus is one municipality and takes
+# 'default', the inverse-variance mean of the other five.
+HIRING_TIME_DECAY = {'BAIXADA SANTISTA': 0.0434, 'BRASILIA': 0.0256, 'FORTALEZA': 0.0443, 'GOIANIA': 0.0569,
+                     'TERESINA': 0.0275, 'default': 0.0415}
+HIRING_MUNICIPALITY_WEIGHT = {'BAIXADA SANTISTA': 2.232, 'BRASILIA': 3.483, 'FORTALEZA': 2.754, 'GOIANIA': 2.238,
+                              'TERESINA': 2.340, 'default': 2.510}
+# The sample rule of the start-up hiring rounds, any HIRING_SAMPLE value; None: HIRING_SAMPLE
+HIRING_SAMPLE_STARTUP = None
+# Under 'commute' and 'commute_only': each seeker's sample weight is P(t) raised to this power. With the exponential
+# acceptance curves it multiplies the decay rate per minute. 1: P(t) as fitted
+HIRING_SAMPLE_DECAY = 1.0
 # 'census': at start-up each firm other than Government posts while its staff is below its quota: its municipality's
 # share of Census 2010 employees with or without carteira by place of work, public administration left out
 # (input/census_jobs_workplace_2010.csv), of the firm jobs to fill, split equally among the municipality's firms

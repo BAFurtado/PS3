@@ -383,8 +383,11 @@ class Simulation:
         self.salary_factor = Firm.salary_share / (1 - self.PARAMS['TAX_LABOR']) if 'SALARY_SHARE' in self.PARAMS else 1.0
         if self.PARAMS.get('POSTING_EDUCATION', 'off') == 'census':
             self.posting_education = posting_education(self.mun_to_regions)
-        if self.PARAMS.get('HIRING_SAMPLE', 'metro') in ('commute', 'commute_only') and self.commute_acceptance is None:
-            raise ValueError("HIRING_SAMPLE %r needs COMMUTE_ACCEPTANCE" % self.PARAMS['HIRING_SAMPLE'])
+        for key in ('HIRING_SAMPLE', 'HIRING_SAMPLE_STARTUP'):
+            if self.PARAMS.get(key) in ('commute', 'commute_only') and self.commute_acceptance is None:
+                raise ValueError("%s %r needs COMMUTE_ACCEPTANCE" % (key, self.PARAMS[key]))
+            if self.PARAMS.get(key) == 'gravity' and self.transport.matrix is None:
+                raise ValueError("%s 'gravity' needs a travel-time matrix" % key)
         if self.PARAMS.get('HIRING_RULE', 'score') == 'applications':
             if self.posting_education is None or self.commute_acceptance is None:
                 raise ValueError("HIRING_RULE 'applications' needs POSTING_EDUCATION 'census' and COMMUTE_ACCEPTANCE")
@@ -412,6 +415,7 @@ class Simulation:
             gov_missing = max(0, self.labor_market.gov_target(self) - gov_staff)
             jobs = max(0, math.ceil(actual - target * total) - gov_missing)
             startup_quota = startup_quotas(self.firms.values(), self.geo.processing_acps, jobs)
+        self.labor_market.startup = True
         while actual / total > target:
             before = actual
             # Government is staffed to its RAIS headcount by gov_hire_fire, not by one post per firm:
@@ -429,6 +433,7 @@ class Simulation:
             # Nobody hired or fired: every later pass would repeat this one
             if unmatched and actual == before:
                 break
+        self.labor_market.startup = False
         self.labor_market.reset()
         if self.car_ownership is not None:
             self.car_ownership.update(self.agents.values(), None)

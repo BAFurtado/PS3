@@ -63,6 +63,8 @@ class LaborMarket:
         self.available_postings = list()
         self.candidates = list()
         self.max_dist = None
+        # True during the start-up hiring rounds (Simulation.initialize): HIRING_SAMPLE_STARTUP applies
+        self.startup = False
         # ON_THE_JOB_SEARCH: the month's employed job seekers and the job-to-job moves by education level
         self.on_the_job = set()
         self.moves = defaultdict(int)
@@ -285,8 +287,11 @@ class LaborMarket:
         education = self.sim.posting_education
         sample_size = int(params['HIRING_SAMPLE_SIZE'])
         hiring_sample = params.get('HIRING_SAMPLE', 'metro')
-        sampler = self.commute_sampler(candidates) if hiring_sample in ('commute', 'commute_only') else None
-        if hiring_sample == 'commute_only':
+        if self.startup and params.get('HIRING_SAMPLE_STARTUP') is not None:
+            hiring_sample = params['HIRING_SAMPLE_STARTUP']
+        sampler = self.commute_sampler(candidates, hiring_sample) \
+            if hiring_sample in ('commute', 'commute_only', 'gravity') else None
+        if hiring_sample in ('commute_only', 'gravity'):
             # The sample carries the commute: no commute term in the score, no acceptance draw
             beta = 0.0
         if education is not None:
@@ -325,7 +330,8 @@ class LaborMarket:
 
         # Then, the criteria is used to order all candidates
         offers = sorted(offers, key=lambda o: o[2], reverse=True)
-        acceptance = getattr(self.sim, 'commute_acceptance', None) if hiring_sample != 'commute_only' else None
+        acceptance = getattr(self.sim, 'commute_acceptance', None) \
+            if hiring_sample not in ('commute_only', 'gravity') else None
         for firm, candidate, score in offers:
             if firm not in done_firms and candidate not in done_cands:
                 employed = candidate in self.on_the_job
@@ -352,11 +358,18 @@ class LaborMarket:
             return cand_still_looking
         return None
 
-    def commute_sampler(self, candidates):
-        """HIRING_SAMPLE 'commute': a seeker's weight in a posting's sample is P(t) of the COMMUTE_ACCEPTANCE curve, t
-        its one-way minutes to the firm (car minutes for car owners). Returns each candidate's (home, car) group index and
-        a function of the firm's region giving the weight of every group."""
+    def commute_sampler(self, candidates, rule='commute'):
+        """HIRING_SAMPLE 'commute' and 'commute_only': a seeker's weight in a posting's sample is P(t) of the
+        COMMUTE_ACCEPTANCE curve, t its one-way minutes to the firm (car minutes for car owners), raised to
+        HIRING_SAMPLE_DECAY. 'gravity': exp(-beta t + mu [seeker's home in the firm's municipality]), beta and mu the
+        ACP's HIRING_TIME_DECAY and HIRING_MUNICIPALITY_WEIGHT ('default' for an ACP not listed). Returns each
+        candidate's (home, car) group index and a function of the firm's region giving the weight of every group."""
         acceptance, transport = self.sim.commute_acceptance, self.sim.transport
+        decay = float(self.sim.PARAMS.get('HIRING_SAMPLE_DECAY', 1.0))
+        if rule == 'gravity':
+            acp = self.sim.PARAMS['PROCESSING_ACPS'][0]
+            by_acp = lambda key: float(self.sim.PARAMS[key].get(acp, self.sim.PARAMS[key]['default']))
+            t_decay, m_weight = by_acp('HIRING_TIME_DECAY'), by_acp('HIRING_MUNICIPALITY_WEIGHT')
         keys = [(c.family.house.region_id, bool(c.has_car)) for c in candidates]
         groups = list(dict.fromkeys(keys))
         index = {g: i for i, g in enumerate(groups)}
@@ -366,8 +379,13 @@ class LaborMarket:
         def weights(region_id):
             w = cache.get(region_id)
             if w is None:
-                w = np.array([acceptance.probability(transport.minutes_between(home, region_id, car), home, car)
-                              for home, car in groups])
+                if rule == 'gravity':
+                    w = np.exp(np.array([-t_decay * transport.minutes_between(home, region_id, car)
+                                         + m_weight * (str(home)[:7] == str(region_id)[:7])
+                                         for home, car in groups]))
+                else:
+                    w = np.array([acceptance.probability(transport.minutes_between(home, region_id, car), home, car)
+                                  for home, car in groups]) ** decay
                 cache[region_id] = w
             return w
         return group, weights
