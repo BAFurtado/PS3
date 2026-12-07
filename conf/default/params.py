@@ -40,7 +40,8 @@ PRICE_ANCHOR = 'national'
 # COST_PRICING_HALF_LIFE months; tradables stop at import parity. A firm switches to the rule COST_PRICING_START months
 # after STARTING_DAY (within the burn-in), once its window is full, starting from the markup its price then implies;
 # the inventory rule keeps the markup at or above 0 and caps its rises at (1 + starting markup) x (1 + PRICE_MARKUP_CAP).
-# Imports from the rest of Brazil then carry their sector's emission tax (import_price), the policy being national.
+# Imports from the rest of Brazil then carry their sector's emission tax (import_price), the policy being national,
+# phased in with the same half-life (Simulation.import_taxes).
 # Construction, Government (COST_PRICING_EXCLUDED) and the own-account pools keep the stock rule.
 # COST_PRICING_RUGGEDNESS damps the markup's falls as PRICE_RUGGEDNESS damps the price's under the stock rule
 # (1: falls as large as rises); 0.5 keeps the NO_POLICY baseline on the stock rule's path (calibrated, 2026-11).

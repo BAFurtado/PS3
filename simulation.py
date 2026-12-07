@@ -763,13 +763,19 @@ class Simulation:
     def import_taxes(self):
         """PRICING 'cost', once the emission tax is levied: each taxed sector's tax per unit bought from the rest of
         Brazil, TAX_EMISSION x intensity / EMISSIONS_PARAM, what a unit at P_imp = 1 pays at efficiency 1 (firms
-        outside the ACP do not innovate). Empty otherwise, so P_imp stays 1"""
+        outside the ACP do not innovate). Empty otherwise, so P_imp stays 1.
+        The tax is phased in at the pace local prices take it up: in the k-th month of the tax, the share
+        1 - 0.5 ** (k / COST_PRICING_HALF_LIFE). Passed through at once, it made the ACP's goods cheap against the rest of
+        Brazil for months, and exports, then the markups, jumped"""
         p = self.PARAMS
-        levied = self.clock.days > p['STARTING_DAY'] + datetime.timedelta(p['ECO_POLICY_DAYS'])
+        start = p['STARTING_DAY'] + datetime.timedelta(p['ECO_POLICY_DAYS'])
+        levied = self.clock.days > start
         if p.get('PRICING', 'stock') != 'cost' or not levied or not p['TAX_EMISSION']:
             return {}
+        months = max(1, (self.clock.days.year - start.year) * 12 + self.clock.days.month - start.month)
+        phase = 1 - 0.5 ** (months / p['COST_PRICING_HALF_LIFE'])
         exempt = set(p.get('TAX_EXEMPT_SECTORS', []))
-        return {s: p['TAX_EMISSION'] * a / p['EMISSIONS_PARAM']
+        return {s: phase * p['TAX_EMISSION'] * a / p['EMISSIONS_PARAM']
                 for s, a in zip(emissions.isic_12, emissions.eco) if s not in exempt}
 
     def quarterly(self):
