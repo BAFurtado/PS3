@@ -362,27 +362,35 @@ class LaborMarket:
         """HIRING_SAMPLE 'commute' and 'commute_only': a seeker's weight in a posting's sample is P(t) of the
         COMMUTE_ACCEPTANCE curve, t its one-way minutes to the firm (car minutes for car owners), raised to
         HIRING_SAMPLE_DECAY. 'gravity': exp(-beta t + mu [seeker's home in the firm's municipality]), beta and mu the
-        ACP's HIRING_TIME_DECAY and HIRING_MUNICIPALITY_WEIGHT ('default' for an ACP not listed). Returns each
-        candidate's (home, car) group index and a function of the firm's region giving the weight of every group."""
+        ACP's HIRING_TIME_DECAY and HIRING_MUNICIPALITY_WEIGHT ('default' for an ACP not listed). With
+        HIRING_WITHIN_DECAY set, seekers in the firm's municipality weigh exp(-beta_w t) instead, scaled so that their
+        total weight (seekers counted) equals the total under beta. Returns each candidate's (home, car) group index and
+        a function of the firm's region giving the weight of every group."""
         acceptance, transport = self.sim.commute_acceptance, self.sim.transport
         decay = float(self.sim.PARAMS.get('HIRING_SAMPLE_DECAY', 1.0))
         if rule == 'gravity':
             acp = self.sim.PARAMS['PROCESSING_ACPS'][0]
             by_acp = lambda key: float(self.sim.PARAMS[key].get(acp, self.sim.PARAMS[key]['default']))
             t_decay, m_weight = by_acp('HIRING_TIME_DECAY'), by_acp('HIRING_MUNICIPALITY_WEIGHT')
+            within = self.sim.PARAMS.get('HIRING_WITHIN_DECAY') or {}
+            within = within.get(acp, within.get('default'))
         keys = [(c.family.house.region_id, bool(c.has_car)) for c in candidates]
         groups = list(dict.fromkeys(keys))
         index = {g: i for i, g in enumerate(groups)}
         group = np.array([index[k] for k in keys])
+        count = np.bincount(group, minlength=len(groups))
         cache = {}
 
         def weights(region_id):
             w = cache.get(region_id)
             if w is None:
                 if rule == 'gravity':
-                    w = np.exp(np.array([-t_decay * transport.minutes_between(home, region_id, car)
-                                         + m_weight * (str(home)[:7] == str(region_id)[:7])
-                                         for home, car in groups]))
+                    t = np.array([transport.minutes_between(home, region_id, car) for home, car in groups])
+                    own = np.array([str(home)[:7] == str(region_id)[:7] for home, _ in groups])
+                    w = np.exp(-t_decay * t + m_weight * own)
+                    if within is not None and own.any():
+                        local = np.exp(-float(within) * t[own])
+                        w[own] = local * (count[own] * w[own]).sum() / (count[own] * local).sum()
                 else:
                     w = np.array([acceptance.probability(transport.minutes_between(home, region_id, car), home, car)
                                   for home, car in groups]) ** decay

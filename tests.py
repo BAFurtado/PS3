@@ -2647,11 +2647,19 @@ sim.PARAMS['HIRING_TIME_DECAY'] = {'default': 0.05}
 sim.PARAMS['HIRING_MUNICIPALITY_WEIGHT'] = {sim.PARAMS['PROCESSING_ACPS'][0]: 2.0, 'default': 9.0}
 _gv_g, _gv_f = _hs_lm.commute_sampler(_gv_c, 'gravity')
 _gv_w = _gv_f('1111111001')[_gv_g]
+_gv_within = sim.PARAMS.get('HIRING_WITHIN_DECAY')
+sim.PARAMS['HIRING_WITHIN_DECAY'] = {'default': 0.2}
+_gv_g2, _gv_f2 = _hs_lm.commute_sampler(_gv_c, 'gravity')
+_gv_w2 = _gv_f2('1111111001')[_gv_g2]
+sim.PARAMS['HIRING_WITHIN_DECAY'] = _gv_within
 sim.transport = _gv_saved[0]
 sim.PARAMS['HIRING_TIME_DECAY'], sim.PARAMS['HIRING_MUNICIPALITY_WEIGHT'] = _gv_saved[1:]
 check("HIRING_SAMPLE 'gravity': same-municipality seeker weighs exp(mu) times the other, 20 more minutes exp(-20 beta)",
       np.isclose(_gv_w[0] / _gv_w[1], np.exp(2.0)) and np.isclose(_gv_w[2] / _gv_w[0], np.exp(-0.05 * 20)),
       f"weights {_gv_w}")
+check("HIRING_WITHIN_DECAY: own-municipality seekers decay at beta_w, their total weight and the others' unchanged",
+      np.isclose(_gv_w2[2] / _gv_w2[0], np.exp(-0.2 * 20)) and np.isclose(_gv_w2[0] + _gv_w2[2], _gv_w[0] + _gv_w[2])
+      and np.isclose(_gv_w2[1], _gv_w[1]), f"weights {_gv_w2} against {_gv_w}")
 
 check("HIRING_SAMPLE_DECAY powers the sample weights; HIRING_SAMPLE_STARTUP applies in the start-up rounds only",
       _hd_w == {1.0: [0.5, 0.25], 2.0: [0.25, 0.0625]} and _hd_out == {False: False, True: True},

@@ -228,11 +228,18 @@ HIRING_SAMPLE = 'metro'
 # Per minute and the log weight of the firm's own municipality, by ACP ('default': the others), for HIRING_SAMPLE
 # 'gravity': doubly constrained gravity model of Census 2022 home-work flows (commuters returning daily, minutes under
 # TRANSPORT_BASE 'census2022'), private/analysis/enmu/census2022_work_choice.py. Manaus is one municipality and takes
-# 'default', the inverse-variance mean of the other five.
+# 'default', the inverse-variance mean of the other five. The weight of Brasilia, Fortaleza and Goiania is fitted inside
+# the model with HIRING_WITHIN_DECAY set, on the Census 2022 share of periphery employee jobs held by core residents.
 HIRING_TIME_DECAY = {'BAIXADA SANTISTA': 0.0434, 'BRASILIA': 0.0256, 'FORTALEZA': 0.0443, 'GOIANIA': 0.0569,
                      'TERESINA': 0.0275, 'default': 0.0415}
-HIRING_MUNICIPALITY_WEIGHT = {'BAIXADA SANTISTA': 2.232, 'BRASILIA': 3.483, 'FORTALEZA': 2.754, 'GOIANIA': 2.238,
+HIRING_MUNICIPALITY_WEIGHT = {'BAIXADA SANTISTA': 2.232, 'BRASILIA': 3.88, 'FORTALEZA': 3.45, 'GOIANIA': 3.84,
                               'TERESINA': 2.340, 'default': 2.510}
+# Per minute, by ACP ('default': the others), for HIRING_SAMPLE 'gravity': the time decay among seekers living in the
+# firm's municipality, their total weight kept as under HIRING_TIME_DECAY. None: HIRING_TIME_DECAY. Fitted inside the
+# model on the Census 2022 share within 30 minutes of daily commuters working in their own municipality. Baixada
+# Santista keeps HIRING_TIME_DECAY.
+HIRING_WITHIN_DECAY = {'BRASILIA': 0.09, 'FORTALEZA': 0.08, 'GOIANIA': 0.12, 'MANAUS': 0.16, 'TERESINA': 0.08,
+                       'default': None}
 # The sample rule of the start-up hiring rounds, any HIRING_SAMPLE value; None: HIRING_SAMPLE
 HIRING_SAMPLE_STARTUP = None
 # Under 'commute' and 'commute_only': each seeker's sample weight is P(t) raised to this power. With the exponential

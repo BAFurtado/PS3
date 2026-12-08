@@ -14,7 +14,7 @@ Settings of every run: CAR_OWNERSHIP census2022, LOCATION_CHOICE logit, VACANCY_
 RENT_LEVEL census_ap, HOUSING_BIDDING filatova, LABOUR_FLOWS education, MCMV_ALLOCATION metro, MCMV_COMMISSION,
 SECTOR_DECK municipality, HOUSEHOLD_MARKET distance, HOUSEHOLD_RETRY, DEMAND_SIGNAL_UNMET, FIRM_ENTRY unserved,
 PRICE_REFUSAL_CAP, UNSTAFFED_BUFFER, STARTUP_JOBS census, STARTUP_FIRMS census, TRANSPORT_BASE census2022,
-HIRING_SAMPLE gravity, COMMUTE_ACCEPTANCE census2022 (acceptance= option), the other settings at the code defaults. Seeds SEED + i (i = 0-9,
+HIRING_SAMPLE gravity (HIRING_WITHIN_DECAY by ACP), COMMUTE_ACCEPTANCE census2022 (acceptance= option), the other settings at the code defaults. Seeds SEED + i (i = 0-9,
 the seeds of runner_mcmv2026). Saved: stats, regional, and the parquet files of the save= option every January
 (default agents, families, houses and firms).
 
