@@ -5,6 +5,7 @@ Definitions on ownership and actual living residence is made.
 from collections import defaultdict
 import heapq
 import numpy as np
+import pandas as pd
 from numpy import median
 from copy import deepcopy
 from .rentmarket import RentalMarket, collect_rent
@@ -20,6 +21,11 @@ class HousingMarket:
         self.policy_percentages = defaultdict(dict)
         # The month's income cut-offs of the FGTS and SBPE credit lines among the families looking to buy
         self.credit_cuts = None
+        # FGTS_FUNDS 'data': {(6-digit municipality code, year): MCMV-FGTS money per resident}, read on first use
+        self.fgts_money = None
+        self.fgts_money_last = None
+        # FGTS_FUNDS_CARRY: {6-digit municipality code: year whose FGTS money the municipality holds}
+        self.fgts_year = {}
 
     @staticmethod
     def process_monthly_rent(sim):
@@ -110,11 +116,22 @@ class HousingMarket:
             for r in regions:
                 self.policy_percentages[(sim.clock.year, r)] = deepcopy(sim.central.funding[(sim.clock.year, r)])
         # Update funding
+        fgts_data = sim.PARAMS.get('FGTS_FUNDS', 'gdp') == 'data'
+        carry = sim.PARAMS.get('FGTS_FUNDS_CARRY', False)
+        if fgts_data:
+            residents = defaultdict(int)
+            for mun, n in sim.mun_pops.items():
+                residents[int(mun[:6])] += n
         for r in regions:
             for loan_type in ['recursos_fgts', 'recursos_sbpe',]:
-                value = max(0,
-                            self.policy_percentages[(sim.clock.year, r)][loan_type]
-                            * sim.stats.funds_gdp(r, sim.clock.year))
+                if fgts_data and loan_type == 'recursos_fgts':
+                    value = self.fgts_money_month(sim, r, residents[r])
+                else:
+                    value = max(0,
+                                self.policy_percentages[(sim.clock.year, r)][loan_type]
+                                * sim.stats.funds_gdp(r, sim.clock.year))
+                if carry and loan_type == 'recursos_fgts':
+                    value = self.carry_fgts(sim.central.funding, sim.clock.year, r, value)
                 sim.central.funding[(sim.clock.year, r)][loan_type] = value
                 sim.central.monthly_funding_available[(sim.clock.year, sim.clock.months, r, loan_type)] = value
 
@@ -124,18 +141,40 @@ class HousingMarket:
         # Run the market
         self.allocate_houses(sim, looking)
 
+    def carry_fgts(self, funding, year, mun, value):
+        """FGTS_FUNDS_CARRY: the month's FGTS money plus what the municipality has not lent in earlier months of the
+        year"""
+        if self.fgts_year.get(mun) == year:
+            value += funding[(year, mun)]['recursos_fgts']
+        self.fgts_year[mun] = year
+        return value
+
+    def fgts_money_month(self, sim, mun, residents):
+        """FGTS_FUNDS 'data': the month's FGTS lending of a municipality, its MCMV-FGTS money per resident of the year
+        (input/fgts_money_pc.csv, R$ of 2010) over REAIS_PER_MONEY_UNIT and 12, times its residents in the model.
+        Years past the file take its last year"""
+        if self.fgts_money is None:
+            t = pd.read_csv('input/fgts_money_pc.csv', sep=';')
+            self.fgts_money = dict(zip(zip(t.cod_mun, t.year), t.money_pc))
+            self.fgts_money_last = int(t.year.max())
+        year = min(sim.clock.year, self.fgts_money_last)
+        return self.fgts_money.get((mun, year), 0.0) / sim.PARAMS['REAIS_PER_MONEY_UNIT'] / 12 * residents
+
     @staticmethod
     def credit_terms(sim, f, income, cuts):
         """The family's credit line by income: FGTS terms below cuts[0], SBPE below cuts[1], market terms above.
-        Sets its loan_rate and savings_with_loan (savings, bank savings and the largest loan)"""
+        Sets its loan_rate and savings_with_loan (savings, bank savings, FGTS balances it may use (FGTS_ACCOUNT) and
+        the largest loan)"""
+        fgts = getattr(sim, 'fgts', None)
+        own = f.savings + f.bank_savings + (fgts.available(f) if fgts is not None else 0.0)
         if income < cuts[0]:
-            f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f, flag='fgts', table_type='price')[0]
+            f.savings_with_loan = own + sim.central.max_loan(f, flag='fgts', table_type='price')[0]
             f.loan_rate = 'fgts'
         elif income < cuts[1]:
-            f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f, flag='sbpe')[0]
+            f.savings_with_loan = own + sim.central.max_loan(f, flag='sbpe')[0]
             f.loan_rate = 'sbpe'
         else:
-            f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f)[0]
+            f.savings_with_loan = own + sim.central.max_loan(f)[0]
             f.loan_rate = 'market'
 
     def allocate_houses(self, sim, looking):
@@ -351,8 +390,12 @@ class HousingMarket:
 
     @staticmethod
     def terms(family, sim):
-        """The family's means and the market rules buy() applies to it"""
+        """The family's means and the market rules buy() applies to it. FGTS_ACCOUNT: savings include the FGTS
+        balances it may use"""
         savings = family.savings + family.bank_savings
+        fgts = getattr(sim, 'fgts', None)
+        if fgts is not None:
+            savings += fgts.available(family)
         savings_with_mortgage = family.savings_with_loan
         # Cache parameters locally (avoid repeated dict lookups)
         params = sim.PARAMS
@@ -431,7 +474,9 @@ class HousingMarket:
         else:
             return False
 
-        # Withdraw the money of buying family from the bank and from savings
+        # Withdraw the money of buying family from the bank and from savings, its usable FGTS balances first
+        if getattr(sim, 'fgts', None) is not None:
+            sim.fgts.use(family)
         cash += family.grab_savings(sim.central, sim.clock.year, sim.clock.months)
         change = cash - price
 

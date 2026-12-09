@@ -80,6 +80,8 @@ class Firm:
     demand_by_buyer = None
     # Own-account pools (world/own_account.py)
     own_account = False
+    # FGTS_ACCOUNT: the run's FgtsAccounts (world/fgts.py), None when off
+    fgts = None
     # The own-account workers of a sector (world/own_account.py OwnAccountPool)
     pool = False
     owner = None
@@ -725,12 +727,16 @@ class Firm:
             )
             if total_salary_paid > 0:
                 total_weight = self.total_wage_weight(alpha)
+                # FGTS_ACCOUNT: deposits on formal employees' pay, out of the labour tax
+                deposits = 0.0
                 for employee in self.employees.values():
                     # Making payment according to employees' wage weights.
                     # Deducing it from firms' balance
                     # Deduce LABOR TAXES from employees' salaries as a percentual of each salary
                     gross = total_salary_paid * employee.wage_weight(alpha) / total_weight
                     wage = gross * (1 - tax_labor)
+                    if Firm.fgts is not None:
+                        deposits += Firm.fgts.deposit(employee, gross)
                     if Firm.fare_bill is not None:
                         # TRANSPORT_MONEY 'fare': the firm pays the bill above VT_WAGE_SHARE of the salary into its
                         # region's transport treasure, and the employee owes the rest (Agent.grab_money)
@@ -758,7 +764,7 @@ class Firm:
                     employee.wage_paid = wage
 
                 # Transfer collected LABOR TAXES to region
-                labor_tax = total_salary_paid * tax_labor
+                labor_tax = total_salary_paid * tax_labor - deposits
                 regions[self.region_id].collect_taxes(labor_tax, "labor")
                 self.total_balance -= total_salary_paid
                 self.wages_paid = total_salary_paid
@@ -779,6 +785,8 @@ class Firm:
         self.employees[employee.id] = employee
         employee.firm_id = self.id
         employee.last_sector = self.sector
+        if Firm.fgts is not None:
+            Firm.fgts.hire(self, employee)
 
     def obit(self, employee):
         del self.employees[employee.id]
@@ -798,6 +806,8 @@ class Firm:
                     employee = staff[seed.choice(len(staff), p=w / w.sum())]
             self.employees[employee.id].firm_id = None
             self.employees[employee.id].set_commute(None)
+            if Firm.fgts is not None:
+                Firm.fgts.release(employee)
             del self.employees[employee.id]
 
     def is_worker(self, id_):
@@ -963,9 +973,10 @@ class ConstructionFirm(Firm):
         values = sim.house_values
         for r in regions:
             factor = vacancy_factor if build_vacancy is None else vacancy_factor_at(build_vacancy.get(r.id, vacancy))
-            expected_price = building_quality * r.index * building_size * factor * House.scale(r.id)
+            value_step = House.step(r.id, building_quality)
+            expected_price = value_step * r.index * building_size * factor * House.scale(r.id)
             # Land at LOT_COST of the house's value (House.land_cost), building at its money cost
-            land = House.land_cost(r.id, building_quality * r.index * building_size, params["LOT_COST"], r.index)
+            land = House.land_cost(r.id, value_step * r.index * building_size, params["LOT_COST"], r.index)
             works = values.build_cost(r.id, building_size, building_quality, self.productivity)
             profit = expected_price - works - land
 
@@ -1006,7 +1017,8 @@ class ConstructionFirm(Firm):
         # Buy license
         region.licenses -= 1
         # Land at LOT_COST of the house's value (House.land_cost)
-        cost_of_land = House.land_cost(region.id, quality * region.index * size, params["LOT_COST"], region.index)
+        cost_of_land = House.land_cost(region.id, House.step(region.id, quality) * region.index * size,
+                                       params["LOT_COST"], region.index)
         self.total_balance -= cost_of_land
         region.collect_taxes(cost_of_land, "transaction")
         if params.get('FIRM_CAPITAL_MONTHS', 0) > 0:
@@ -1101,7 +1113,7 @@ class ConstructionFirm(Firm):
         house_id = generator.gen_id()
         size = building_info["size"]
         quality = building_info["quality"]
-        price = (size * quality) * region.index * House.scale(region.id)
+        price = (size * House.step(region.id, quality)) * region.index * House.scale(region.id)
         h = House(
             house_id,
             address,

@@ -27,7 +27,8 @@ from world.participation import Participation
 from world.startup_jobs import startup_quotas
 from world.social_transfers import SocialTransfers
 from world.own_account import OwnAccountPools, posting_education
-from world.house_values import HouseValues
+from world.fgts import FgtsAccounts
+from world.house_values import HouseValues, class_tables
 from markets.goods import RegionalMarket, External
 from markets.labor import car_wage_deciles, job_search, labour_flows
 from world.cars import CarOwnership
@@ -70,6 +71,9 @@ class Simulation:
         self.seed = random.Random(self._seed)
         self.seed_np = np.random.RandomState(self._seed)
         self.generator = Generator(self)
+        # HOUSE_CLASS_VALUES 'census': value steps and rooms by dwelling class from the Census 2010 sample
+        House.steps, House.rooms = class_tables() if self.PARAMS.get('HOUSE_CLASS_VALUES', 'label') == 'census' \
+            else ({}, {})
         # Generate the external supplier
         self.avg_prices = 1
         # TAX_ROUTING 'data': no tax on imports returns to the ACP
@@ -89,6 +93,8 @@ class Simulation:
         # Money crossing the ACP's boundary, cumulative by channel (analysis/money.py), and the stock it started with
         self.ledger = defaultdict(float)
         self.money_initial = 0.0
+        # FGTS_ACCOUNT: workers' FGTS accounts (world/fgts.py), set at initialisation
+        self.fgts = None
         # The ACP's Census income per person aged 10+ at the start, in model money
         self.income_per_person = 0.0
         # Firms' cash above the buffers paid out this month
@@ -381,6 +387,8 @@ class Simulation:
         # The salary (before the worker's contributions) as a share of the gross wage, and as a multiple of the wage paid
         Firm.salary_share = self.PARAMS.get('SALARY_SHARE', 1.0)
         self.salary_factor = Firm.salary_share / (1 - self.PARAMS['TAX_LABOR']) if 'SALARY_SHARE' in self.PARAMS else 1.0
+        self.fgts = FgtsAccounts(self) if self.PARAMS.get('FGTS_ACCOUNT', False) else None
+        Firm.fgts = self.fgts
         if self.PARAMS.get('POSTING_EDUCATION', 'off') == 'census':
             self.posting_education = posting_education(self.mun_to_regions)
         for key in ('HIRING_SAMPLE', 'HIRING_SAMPLE_STARTUP'):
@@ -476,6 +484,8 @@ class Simulation:
                     firm.pending_replacements += 1
                 agent.firm_id = None
                 agent.set_commute(None)
+                if self.fgts is not None:
+                    self.fgts.release(agent)
 
     def wage_profile(self):
         """The run's ACP row of input/wage_dispersion_2010.csv ('BRASIL' if it has none)"""
@@ -848,6 +858,8 @@ class Simulation:
                     firm.pending_replacements += 1
                 agent.firm_id = None
                 agent.set_commute(None)
+                if self.fgts is not None:
+                    self.fgts.release(agent)
 
         # Initiating Real Estate Market
         # Tax transaction taxes (ITBI) when selling house

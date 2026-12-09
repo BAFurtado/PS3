@@ -42,6 +42,27 @@ class Loan:
                 self.payment.append(amortiza + interest)
                 balance -= amortiza
 
+    def prepay(self, amount):
+        """Extraordinary amortisation that shortens the term: amount pays the last instalments at their value
+        discounted to this month. Returns the amount used."""
+        r = self.my_mortgage_rate
+        left = amount
+        for k in range(len(self.payment) - 1, self.age - 1, -1):
+            if left <= 0:
+                break
+            p = self.payment[k]
+            if p <= 0:
+                continue
+            factor = (1 + r) ** max(0, k + 1 - self.age)
+            if left >= p / factor:
+                left -= p / factor
+                self.payment[k] = 0
+            else:
+                self.payment[k] = p - left * factor
+                left = 0
+        self.paid_off = self.balance() <= 0
+        return amount - left
+
     def current_collateral(self):
         bal = sum(self.payment)
         if bal <= 0:
@@ -358,6 +379,7 @@ class Central:
         return max_principal, max_months
 
     def collect_loan_payments(self, sim):
+        fgts = getattr(sim, 'fgts', None)
         for family_id, loans in self.loans.items():
             if not loans:
                 continue
@@ -367,6 +389,11 @@ class Central:
                 if loan.paid_off:
                     continue
                 loan.age += 1
+                if fgts is not None and loan.loan_type != 'market':
+                    fgts.amortize(family, loan)
+                    if loan.paid_off:
+                        family.have_loan = None
+                        continue
                 if family.savings < sum(loan.payment[:loan.age]):
                     # grab_savings returns the savings kept at home too, so they are replaced, not added to (#42: the
                     # augmented assignment read them before grab_savings zeroed them and counted them twice)

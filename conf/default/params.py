@@ -310,6 +310,13 @@ FUNDS_AVAILABILITY = 'tendencial'
 # (GDP / the national real GDP index, input/national_real_gdp.csv) times this year's index. FGTS and SBPE instalments
 # go back to the national funds, out of the ACP.
 FUNDS_BURN_IN = 12
+# FGTS lending each month. 'gdp': the recursos_fgts share of FUNDS_AVAILABILITY times the municipal GDP above. 'data':
+# the municipality's MCMV-FGTS money per resident of the year (value financed + subsidy, R$ of 2010,
+# input/fgts_money_pc.csv, auxiliary/fgts_money.py) over REAIS_PER_MONEY_UNIT and 12, times its residents in the model
+FGTS_FUNDS = 'data'
+# True: FGTS money a municipality does not lend in a month stays available until the end of the year (an annual
+# budget); False: each month's money replaces the last
+FGTS_FUNDS_CARRY = True
 FUNDS_BASE_MONTHS = 12
 INCOME_MODALIDADES = {'faixa1': .38,
                       # 'rural': .38,
@@ -461,6 +468,19 @@ HOUSING_BIDDING = 'off'
 # largest loan. 'means': its means with a loan are at most savings / (1 - its loan-to-value cap), and it draws the
 # houses from those it can bid on (not occupied, within its means) (markets/housing.py terms, reachable)
 HOUSING_SEARCH = 'means'
+# FGTS_ACCOUNT: workers' FGTS accounts (world/fgts.py). A firm's hire is formal at the Census 2010 share of employees
+# with a signed work card of its municipality, education level and sector (input/formal_share_2010.csv); each month
+# FGTS_DEPOSIT_RATE of a formal employee's salary goes from the labour tax into the worker's account; the balance is
+# withdrawn on losing the job, leaving the labour force or at death, and counts in a purchase by a family that owns no
+# house once the member has FGTS_MIN_MONTHS months of deposits (Lei 8.036/1990, arts. 15 and 20)
+FGTS_ACCOUNT = True
+FGTS_DEPOSIT_RATE = 0.08
+FGTS_MIN_MONTHS = 36
+# Months between two uses of FGTS balances to pay down an FGTS or SBPE housing loan (Lei 8.036, art. 20, VI)
+FGTS_AMORTIZE_MONTHS = 24
+# Balance a formal employee holds at the start, in years of its deposits: FGTS active accounts at the end of 2010 over
+# the year's gross deposits, R$ 188.45 bn / R$ 61.80 bn (Caixa, Demonstrações financeiras do FGTS 2010)
+FGTS_INITIAL_YEARS = 3.05
 
 # RENTAL #######################
 # Reais (2010) per model money unit (κ). Converts Census income into each family's initial permanent income, which
@@ -482,6 +502,12 @@ RENT_LEVEL = 'census'
 # (input/cub_2010.csv) x productivity over its mean, in money, plus land at LOT_COST of the house value
 # (world/house_values.py)
 RENTAL_YIELD = 0.0664
+# Dwelling quality classes (DPP0-DPP5, labels .5-5). 'label': input/dpp_2010_quali.csv, the label multiplies value
+# per m², sizes lognormal around the region's mean floor area. 'census': input/dpp_2010_quali_v2.csv (each tract in
+# one class, auxiliary/dpp_classes_2010.py), value per m² multiplied by the class's Census 2010 rent step in the ACP
+# and sizes in proportion to Census rooms of the class (input/quality_rent_2010.csv, input/quality_rooms_2010.csv,
+# auxiliary/quality_census_2010.py). Building costs keep the labels.
+HOUSE_CLASS_VALUES = 'label'
 # Maximum fraction of permanent income a household will commit to rent when choosing to move.
 # 0.3 matches the Brazilian "comprometimento de renda" standard used in PlanHab/MCMV eligibility.
 # Applies only to already-housed families in maybe_move; homeless families are unaffected.

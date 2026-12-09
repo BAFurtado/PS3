@@ -153,7 +153,7 @@ def project_floor(sim):
     share) plus the median building cost it advances as wages before the first sale. Fixed at start-up, like the
     other capital scales."""
     if not hasattr(sim, '_project_floor'):
-        costs = [h.size * h.quality for h in sim.houses.values()]
+        costs = [h.size * House.step(h.region_id, h.quality) for h in sim.houses.values()]
         values = sim.house_values
         works = [values.build_cost(h.region_id, h.size, h.quality, values.mean_productivity)
                  for h in sim.houses.values()]
@@ -356,6 +356,8 @@ def exit_firm(sim, firm, reason):
     for agent in list(firm.employees.values()):
         agent.firm_id = None
         agent.set_commute(None)
+        if sim.fgts is not None:
+            sim.fgts.release(agent)
     firm.employees.clear()
     del sim.firms[firm.id]
     if firm.total_balance > 0:

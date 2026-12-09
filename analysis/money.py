@@ -28,6 +28,7 @@ LEDGER_CHANNELS = (
     'eco_investment',    # eco-efficiency investment, bought from no one
     'social_transfers',  # RGPS, BPC and Bolsa Família paid to residents
     'profits_out',       # firms' cash above the buffer paid to owners outside the ACP
+    'fgts_accounts',     # FGTS_ACCOUNT: deposits to the national fund (negative), withdrawals (positive)
 )
 
 

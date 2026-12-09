@@ -2969,6 +2969,127 @@ check("HOUSING_SEARCH 'means': savings 10 at an 0.84 cap give means 62.5 (100 un
       and _HB().reachable(_hs_h, _hs_terms('sample')[0], _hs_terms('sample')[1]) is _hs_h,
       f"means {_hs_t[1]}, max loan share {max((pd_ - 10.0) / pd_ for pd_ in _hs_paid):.4f}")
 
+# FGTS_FUNDS 'data': a month's FGTS money is the file's money per resident / κ / 12 x the model's residents
+_ff_t = pd.read_csv('input/fgts_money_pc.csv', sep=';')
+_ff_v = _ff_t.set_index(['cod_mun', 'year']).money_pc
+_ff_m = _HB()
+_ff_sim = lambda y: _cd_ns(PARAMS={'REAIS_PER_MONEY_UNIT': 1000}, clock=_cd_ns(year=y))
+_ff_last = int(_ff_t.year.max())
+check("FGTS_FUNDS 'data': Senador Canedo 2013 with 1,200 residents gets money_pc / 1,000 / 12 x 1,200; years past "
+      "the file take its last; a municipality missing from the file gets 0",
+      abs(_ff_m.fgts_money_month(_ff_sim(2013), 522045, 1200) - _ff_v[(522045, 2013)] / 1000 / 12 * 1200) < 1e-12
+      and abs(_ff_m.fgts_money_month(_ff_sim(_ff_last + 5), 522045, 1200)
+              - _ff_v[(522045, _ff_last)] / 1000 / 12 * 1200) < 1e-12
+      and _ff_m.fgts_money_month(_ff_sim(2013), 999999, 1200) == 0.0,
+      f"{_ff_m.fgts_money_month(_ff_sim(2013), 522045, 1200):.4f}")
+
+# FGTS_ACCOUNT: deposits from the labour tax into formal workers' accounts, withdrawals, use in a purchase
+from world.fgts import FgtsAccounts as _FA
+from collections import defaultdict as _fa_dd
+import random as _fa_random
+_fa_sim = _cd_ns(mun_to_regions={'2211001': set()}, seed=_fa_random.Random(0), ledger=_fa_dd(float),
+                 clock=_cd_ns(days=1), PARAMS={'FGTS_DEPOSIT_RATE': .08, 'SALARY_SHARE': .789, 'FGTS_MIN_MONTHS': 36})
+_fa = _FA(_fa_sim)
+_fa_w = [_cd_ns(formal=True, fgts=0.0, fgts_months=34, money=0.0, qualification=10) for _ in range(2)]
+_fa_w[1].formal = False
+_fa_dep = [_fa.deposit(w, 10.0) for w in _fa_w]
+_fa_after_dep = _fa_sim.ledger['fgts_accounts']
+_fa_fam = _cd_ns(owned_houses=[], members={1: _fa_w[0]}, savings=1.0)
+_fa_short = _fa.available(_fa_fam)
+_fa_w[0].fgts_months = 36
+_fa_avail = _fa.available(_fa_fam)
+_fa_owner = _fa.available(_cd_ns(owned_houses=['h'], members={1: _fa_w[0]}, savings=0.0))
+_fa.use(_fa_fam)
+_fa_x = _cd_ns(formal=True, fgts=2.0, fgts_months=40, money=1.0)
+_fa.release(_fa_x)
+_fa_firm = _cd_ns(region_id='2211001001', sector='Manufacturing', own_account=False)
+_fa_share = _fa.formal_share(_fa_firm, _cd_ns(qualification=10))
+_fa_pool_hire = _cd_ns(formal=True, qualification=10)
+_fa.hire(_cd_ns(region_id='2211001001', sector='Trade', own_account=True), _fa_pool_hire)
+check("FGTS_ACCOUNT: 0.08 x 0.789 of a formal employee's gross pay goes to the account and out through the ledger, "
+      "none for an informal one; balances count in a purchase after 36 months and not for a family owning a house; "
+      "use moves them to savings, release to the wallet, both back through the ledger; pools hire no one formal",
+      abs(_fa_dep[0] - .6312) < 1e-12 and _fa_dep[1] == 0.0 and _fa_w[0].fgts_months == 36
+      and abs(_fa_after_dep + .6312) < 1e-12 and _fa_short == 0 and abs(_fa_avail - .6312) < 1e-12
+      and _fa_owner == 0 and abs(_fa_fam.savings - 1.6312) < 1e-12 and _fa_w[0].fgts == 0.0
+      and _fa_x.money == 3.0 and _fa_x.fgts == 0.0 and not _fa_x.formal
+      and abs(_fa_sim.ledger['fgts_accounts'] - 2.0) < 1e-12 and 0 < _fa_share < 1 and not _fa_pool_hire.formal,
+      f"deposit {_fa_dep}, ledger {_fa_sim.ledger['fgts_accounts']:.4f}, Teresina manufacturing level 3 {_fa_share:.3f}")
+
+# Loan.prepay: the amount pays the last instalments at their discounted value, so the remaining principal falls by
+# the amount and the term shortens
+_lp = Loan(100.0, .01, 24, None, loan_type='recursos_fgts', table_type='price')
+_lp.age = 3
+from agents.bank import Central as _LC
+_lp_before = _LC.outstanding_principal(None, _lp)
+_lp_used = _lp.prepay(30.0)
+_lp_after = _LC.outstanding_principal(None, _lp)
+check("Loan.prepay: 30 cuts the remaining principal by 30 and zeroes the last instalments",
+      abs(_lp_used - 30.0) < 1e-9 and abs(_lp_before - _lp_after - 30.0) < 1e-6 and _lp.payment[-1] == 0
+      and _lp.payment[3] > 0, f"used {_lp_used}, principal {_lp_before:.4f} -> {_lp_after:.4f}")
+
+# FgtsAccounts.amortize: eligible balances pay down an FGTS loan, then not again for 24 months
+_am_clock = _cd_ns(year=2015, months=1, days=1)
+_am_sim = _cd_ns(mun_to_regions={'2211001': set()}, seed=_fa_random.Random(0), ledger=_fa_dd(float), clock=_am_clock,
+                 PARAMS={'FGTS_DEPOSIT_RATE': .08, 'SALARY_SHARE': .789, 'FGTS_MIN_MONTHS': 36})
+_am = _FA(_am_sim)
+_am_a = _cd_ns(fgts=10.0, fgts_months=40)
+_am_b = _cd_ns(fgts=5.0, fgts_months=10)
+_am_fam = _cd_ns(members={1: _am_a, 2: _am_b}, fgts_amortized=None)
+_am_loan = Loan(100.0, .01, 24, None, loan_type='recursos_fgts', table_type='price')
+_am_used = _am.amortize(_am_fam, _am_loan)
+_am_a.fgts = 4.0
+_am_clock.year, _am_clock.months = 2016, 12
+_am_again = _am.amortize(_am_fam, _am_loan)
+check("FgtsAccounts.amortize: only the 36-month member's 10 pays down the loan, no account flow, nothing within "
+      "24 months",
+      abs(_am_used - 10.0) < 1e-9 and _am_a.fgts == 4.0 and _am_b.fgts == 5.0 and _am_again == 0.0
+      and abs(_am_sim.ledger['fgts_accounts'] + _am_sim.ledger['fgts_sbpe_repaid']) < 1e-12
+      and _am.flows['amortization'] == 10.0, f"{_am_used} {_am_again} {dict(_am_sim.ledger)}")
+
+# HOUSE_CLASS_VALUES: House.step is the label without tables, the ACP's Census step with them; the tables hold
+# every class for Teresina, class 2 at 2, and steps rising from class 2 to 5
+from agents.house import House as _HC
+from world.house_values import class_tables as _ct
+_hc_label = _HC.step('2211001000000', 3)
+_hc_steps, _hc_rooms = _ct()
+_HC.steps = _hc_steps
+_hc_t = {q: _HC.step('2211001000000', q) for q in [.5, 1, 2, 3, 4, 5]}
+_HC.steps = {}
+check("HOUSE_CLASS_VALUES: label without tables; Teresina steps from the Census, class 2 = 2, 2 < 4 < 5, rooms for "
+      "every class",
+      _hc_label == 3 and _hc_t[2] == 2.0 and _hc_t[2] < _hc_t[4] < _hc_t[5]
+      and set(_hc_rooms['2211001']) == {.5, 1, 2, 3, 4, 5}, f"{_hc_t}")
+
+# FGTS_FUNDS_CARRY: unlent money stays within the year, a new year starts from its own month
+_fc = _HB()
+_fc_f = {(2013, 1): {'recursos_fgts': 0.0}, (2014, 1): {'recursos_fgts': 0.0}}
+_fc_f[(2013, 1)]['recursos_fgts'] = _fc.carry_fgts(_fc_f, 2013, 1, 5.0)
+_fc_f[(2013, 1)]['recursos_fgts'] -= 3.0
+_fc_feb = _fc.carry_fgts(_fc_f, 2013, 1, 5.0)
+_fc_f[(2014, 1)]['recursos_fgts'] = 99.0
+_fc_jan = _fc.carry_fgts(_fc_f, 2014, 1, 5.0)
+check("FGTS_FUNDS_CARRY: 5 a month, 3 lent in January, February holds 7; the next January holds its own 5",
+      _fc_feb == 7.0 and _fc_jan == 5.0, f"{_fc_feb} {_fc_jan}")
+
+# FGTS_INITIAL_YEARS: at the first payroll a formal employee also gets that many years of its deposit, no ledger flow
+_fi_clock = _cd_ns(days=1)
+_fi_sim = _cd_ns(mun_to_regions={'2211001': set()}, seed=_fa_random.Random(0), ledger=_fa_dd(float), clock=_fi_clock,
+                 PARAMS={'FGTS_DEPOSIT_RATE': .08, 'SALARY_SHARE': .789, 'FGTS_MIN_MONTHS': 36,
+                         'FGTS_INITIAL_YEARS': 3.05})
+_fi = _FA(_fi_sim)
+_fi_w = _cd_ns(formal=True, fgts=0.0, fgts_months=0)
+_fi.deposit(_fi_w, 10.0)
+_fi_first = (_fi_w.fgts, _fi_w.fgts_months)
+_fi_clock.days = 2
+_fi.deposit(_fi_w, 10.0)
+check("FGTS_INITIAL_YEARS: the first payroll adds 3.05 x 12 deposits to the balance and 37 months, later months one "
+      "deposit; the ledger sees only the deposits",
+      abs(_fi_first[0] - .6312 * (3.05 * 12 + 1)) < 1e-9 and _fi_first[1] == 38
+      and abs(_fi_w.fgts - .6312 * (3.05 * 12 + 2)) < 1e-9 and _fi_w.fgts_months == 39
+      and abs(_fi_sim.ledger['fgts_accounts'] + 2 * .6312) < 1e-9,
+      f"first {_fi_first}, then {_fi_w.fgts:.4f}/{_fi_w.fgts_months}")
+
 # House.land_cost: without land_base, LOT_COST of the value; with it, value - (1 - lot) x value at the ACP factor,
 # at least zero, so value - land is the same in every region above the floor
 _lc_saved = dict(_hv_House.area_scale), dict(_hv_House.land_base)
@@ -3194,6 +3315,7 @@ import random as _lf_random
 from types import SimpleNamespace as _lf_ns
 from agents.firm import Firm as _lf_Firm
 _lf_saved = _lf_Firm.layoff_weight
+_lf_saved_fgts, _lf_Firm.fgts = _lf_Firm.fgts, None
 _lf_Firm.layoff_weight = staticmethod(lambda a: 1.0 if a.id == 'b' else 0.0)
 _lf_ok = True
 for _lf_gen in (np.random.RandomState(0), _lf_random.Random(0)):
@@ -3202,6 +3324,7 @@ for _lf_gen in (np.random.RandomState(0), _lf_random.Random(0)):
     _lf_Firm.fire(_lf_dummy, _lf_gen)
     _lf_ok = _lf_ok and sorted(_lf_dummy.employees) == ['a', 'c']
 _lf_Firm.layoff_weight = _lf_saved
+_lf_Firm.fgts = _lf_saved_fgts
 check("LABOUR_FLOWS 'education': a layoff draws the employee by Firm.layoff_weight", _lf_ok)
 # QUALIFICATION_SCORE: the qualification term of the hiring score, candidates equal in all else
 from markets.labor import LaborMarket as _qs_LM

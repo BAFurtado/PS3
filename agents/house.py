@@ -20,6 +20,16 @@ class House:
     # LAND_RULE 'residual': the mean region index over all houses, the index of the reference value
     land_index = None
 
+    # HOUSE_CLASS_VALUES 'census': {municipality code: {quality: value step}} (world/house_values.class_tables)
+    steps = {}
+    # HOUSE_CLASS_VALUES 'census': {municipality code: {quality: (rooms, weights)}}, Census rooms by class
+    rooms = {}
+
+    @staticmethod
+    def step(region_id, quality):
+        """Value multiplier of a quality class in the region's municipality: its Census rent step, else the label"""
+        return House.steps.get(region_id[:7], {}).get(quality, quality)
+
     @staticmethod
     def scale(region_id):
         """Price per unit of size x quality x region index in the region"""
@@ -68,7 +78,8 @@ class House:
                      vacancy=0, offer_size=0, vacancy_ref=0.08,
                      max_disc=0.6, max_prem=1.3):
         """Compute new price for the house"""
-        self.price = self.size * self.quality * regions[self.region_id].index * House.scale(self.region_id)
+        self.price = (self.size * House.step(self.region_id, self.quality) * regions[self.region_id].index
+                      * House.scale(self.region_id))
         # The price before the time-on-market and vacancy terms (world/location.py)
         self.intrinsic = self.price
         # Update for too long in the market

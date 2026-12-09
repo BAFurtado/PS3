@@ -95,6 +95,8 @@ def die(sim, agent):
     old_region_id = agent.family.region_id
     if agent.is_employed:
         sim.firms[agent.firm_id].obit(agent)
+    if sim.fgts is not None:
+        sim.fgts.release(agent, 'death')
     # This makes the house vacant if all members of a given family have passed
     if agent.family.num_members == 1:
         # Save houses of empty family

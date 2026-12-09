@@ -31,6 +31,9 @@ class Family:
     3. when savings exceed a six-month amount, it is deposited to perceive interest (central.wallet)
     """
 
+    # Month (year x 12 + month) the family last paid down a housing loan with FGTS balances
+    fgts_amortized = None
+
     def __init__(self, _id,
                  balance=0,
                  savings=0,

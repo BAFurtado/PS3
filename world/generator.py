@@ -63,6 +63,9 @@ perc_firms_sector_ibge12 = pd.read_csv('input/sector_shares_ibge12.csv', sep=';'
 # Census 2010 employee shares in the same classification (auxiliary/sector_shares_census.py)
 perc_firms_sector_census = pd.read_csv('input/sector_shares_census.csv', sep=';')
 house_qual_areap = pd.read_csv('input/dpp_2010_quali.csv', dtype={'areap': str})
+# HOUSE_CLASS_VALUES 'census': each tract in one class, non-favela dwellings without a bathroom in class 0
+# (auxiliary/dpp_classes_2010.py)
+house_qual_areap_v2 = None
 # Census 2010 employees by municipality of work and sector (auxiliary/sector_employees_municipality.py)
 SECTOR_EMPLOYEES = 'input/sector_employees_municipality.csv'
 
@@ -423,10 +426,28 @@ class Generator:
         return addresses
 
     def get_empirical_qualities(self, region, num_houses):
+        global house_qual_areap_v2
         quality_typologies = [.5, 1, 2, 3, 4, 5]
-        proportion = house_qual_areap.loc[house_qual_areap['areap'] == region.id, ['DPP0', 'DPP1', 'DPP2', 'DPP3', 'DPP4', 'DPP5']].values.ravel()
+        table = house_qual_areap
+        if self.sim.PARAMS.get('HOUSE_CLASS_VALUES', 'label') == 'census':
+            if house_qual_areap_v2 is None:
+                house_qual_areap_v2 = pd.read_csv('input/dpp_2010_quali_v2.csv', dtype={'areap': str})
+            table = house_qual_areap_v2
+        proportion = table.loc[table['areap'] == region.id, ['DPP0', 'DPP1', 'DPP2', 'DPP3', 'DPP4', 'DPP5']].values.ravel()
+        self._class_shares = dict(zip(quality_typologies, proportion))
         qualities = self.seed_np.choice(quality_typologies, num_houses, p=proportion)
         return qualities
+
+    def class_sizes(self, region, qualities, avg_size):
+        """HOUSE_CLASS_VALUES 'census': sizes in proportion to rooms drawn from the Census distribution of each house's
+        class, scaled so the region's expected size is avg_size; None without the tables"""
+        rooms = House.rooms.get(region.id[:7]) if House.steps else None
+        if not rooms or not all(q in rooms for q in set(qualities)):
+            return None
+        mean_rooms = {q: np.average(r, weights=w) for q, (r, w) in rooms.items()}
+        expected = sum(s * mean_rooms.get(q, 0.0) for q, s in self._class_shares.items())
+        drawn = np.array([self.seed_np.choice(rooms[q][0], p=rooms[q][1] / rooms[q][1].sum()) for q in qualities])
+        return avg_size * drawn / expected
 
     def get_empirical_data(self, region, num_houses, qualities):
         avg_size = self.shapes.loc[self.shapes.id == region.id, "area_util"].to_list()[
@@ -436,11 +457,14 @@ class Generator:
         # avg_price_m2 = (
         #         self.shapes.loc[self.shapes.id == region.id, "precom2"].to_list()[0] / 1000
         # )
-        sizes = self.seed_np.lognormal(np.log(avg_size), 0.5, size=num_houses)
+        sizes = self.class_sizes(region, qualities, avg_size)
+        if sizes is None:
+            sizes = self.seed_np.lognormal(np.log(avg_size), 0.5, size=num_houses)
         sizes[sizes < 10] = 10
         # Replacing qualities for empirical AREAP data
         # qualities = self.seed_np.lognormal(np.log(avg_price_m2), 0.5, size=num_houses)
-        prices = np.multiply(np.multiply(sizes, qualities), region.index)
+        steps = np.array([House.step(region.id, q) for q in qualities])
+        prices = np.multiply(np.multiply(sizes, steps), region.index)
         return sizes, qualities, prices
 
     def create_houses(self, num_houses, region, addresses=None):
@@ -467,8 +491,13 @@ class Generator:
         try:
             sizes, qualities, prices = self.get_empirical_data(region, num_houses, qualities)
         except KeyError:
-            sizes = self.seed_np.lognormal(np.log(70), 0.5, size=num_houses)
-            prices = np.multiply(np.multiply(sizes, qualities), region.index)
+            # The shapes carry no floor area: sizes around 70 m²
+            sizes = self.class_sizes(region, qualities, 70)
+            if sizes is None:
+                sizes = self.seed_np.lognormal(np.log(70), 0.5, size=num_houses)
+            else:
+                sizes[sizes < 10] = 10
+            prices = np.multiply(np.multiply(sizes, [House.step(region.id, q) for q in qualities]), region.index)
         for i in range(num_houses):
             size = sizes[i]
             # Price is given by 4 quality levels

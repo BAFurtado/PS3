@@ -50,6 +50,10 @@ class Agent:
     wage_profile = None
     # Sector of the agent's last employer, kept through unemployment (Firm.add_employee)
     last_sector = None
+    # FGTS_ACCOUNT (world/fgts.py): whether the current job is formal, the account balance, months of deposits
+    formal = False
+    fgts = 0.0
+    fgts_months = 0
 
     # Class for Agents. Citizens of the model
     # Agents live in families, work in firms, consume

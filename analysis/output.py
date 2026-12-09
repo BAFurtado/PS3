@@ -348,9 +348,14 @@ DEMAND_BY_BUYER_COLUMNS = tuple(f'{k}_{b}' for b in ('household', 'government', 
 MATCHING_COLUMNS = ('unmet_household_coverable', 'unmet_household_coverable_end')
 
 
+def _legacy_stats_columns_no_fgts_accounts():
+    """`stats` layout of 04a4985 (2026-12-09): no money_fgts_accounts."""
+    return [c for c in OUTPUT_DATA_SPEC['stats']['columns'] if c != 'money_fgts_accounts']
+
+
 def _legacy_stats_columns_no_house_sales():
     """`stats` layout of 803c602 (2026-10-22): no house_sales columns."""
-    return [c for c in OUTPUT_DATA_SPEC['stats']['columns'] if c not in HOUSE_SALES_COLUMNS]
+    return [c for c in _legacy_stats_columns_no_fgts_accounts() if c not in HOUSE_SALES_COLUMNS]
 
 
 def _legacy_stats_columns_no_beneficiary():
@@ -513,7 +518,7 @@ def _legacy_regional_columns_single_pot():
 
 
 LEGACY_COLUMNS = {
-    'stats': [_legacy_stats_columns_no_house_sales(), _legacy_stats_columns_no_beneficiary(),_legacy_stats_columns_no_rent_received(), _legacy_stats_columns_no_census_basis(), _legacy_stats_columns_no_worker_wage(), _legacy_stats_columns_no_own_account(), _legacy_stats_columns_no_investment(), _legacy_stats_columns_no_income(), _legacy_stats_columns_no_social_transfers(), _legacy_stats_columns_no_utilisation(), _legacy_stats_columns_no_profit_share(), _legacy_stats_columns_no_total_income(), _legacy_stats_columns_no_bank_profit(), _legacy_stats_columns_no_fgts_repaid(), _legacy_stats_columns_no_group_prices(), _legacy_stats_columns_no_household_imports(), _legacy_stats_columns_no_unserved(), _legacy_stats_columns_no_matching(), _legacy_stats_columns_no_demand_by_buyer(), _legacy_stats_columns_no_unmet(),
+    'stats': [_legacy_stats_columns_no_fgts_accounts(), _legacy_stats_columns_no_house_sales(), _legacy_stats_columns_no_beneficiary(),_legacy_stats_columns_no_rent_received(), _legacy_stats_columns_no_census_basis(), _legacy_stats_columns_no_worker_wage(), _legacy_stats_columns_no_own_account(), _legacy_stats_columns_no_investment(), _legacy_stats_columns_no_income(), _legacy_stats_columns_no_social_transfers(), _legacy_stats_columns_no_utilisation(), _legacy_stats_columns_no_profit_share(), _legacy_stats_columns_no_total_income(), _legacy_stats_columns_no_bank_profit(), _legacy_stats_columns_no_fgts_repaid(), _legacy_stats_columns_no_group_prices(), _legacy_stats_columns_no_household_imports(), _legacy_stats_columns_no_unserved(), _legacy_stats_columns_no_matching(), _legacy_stats_columns_no_demand_by_buyer(), _legacy_stats_columns_no_unmet(),
               _legacy_stats_columns_no_money(), _legacy_stats_columns_no_external_account(),
               _legacy_stats_columns_no_firm_demography(),
               _legacy_stats_columns()],
@@ -581,6 +586,8 @@ class Output:
             self.sim.PARAMS['SECTOR_SHARES'])
         if self.sim.PARAMS['MARRIAGE'] == 'census':
             self.save_name += '_couples'
+        if self.sim.PARAMS.get('HOUSE_CLASS_VALUES', 'label') == 'census':
+            self.save_name += '_classes_census'
 
     def _write_parquet(self, name, path, data_dict):
         table = pa.table(data_dict)

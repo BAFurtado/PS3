@@ -49,6 +49,22 @@ def census_ap_rent(census, regions):
     return out
 
 
+def class_tables():
+    """HOUSE_CLASS_VALUES 'census': ({municipality: {quality: value step}}, {municipality: {quality: (rooms,
+    weights)}}) from input/quality_rent_2010.csv and input/quality_rooms_2010.csv (auxiliary/quality_census_2010.py),
+    each municipality taking its ACP's rows"""
+    acp_of = pd.read_csv('input/ACPs_MUN_CODES.csv', sep=';').drop_duplicates('cod_mun').set_index(
+        'cod_mun').ACPs.to_dict()
+    rent = pd.read_csv('input/quality_rent_2010.csv', sep=';')
+    by_acp = {a: dict(zip(g.quality, g.step)) for a, g in rent.groupby('acp')}
+    rooms = pd.read_csv('input/quality_rooms_2010.csv', sep=';')
+    rooms_acp = {a: {q: (h.rooms.to_numpy(float), h.weight.to_numpy(float)) for q, h in g.groupby('quality')}
+                 for a, g in rooms.groupby('acp')}
+    steps = {str(m)[:7]: by_acp[a] for m, a in acp_of.items() if a in by_acp}
+    sizes = {str(m)[:7]: rooms_acp[a] for m, a in acp_of.items() if a in rooms_acp}
+    return steps, sizes
+
+
 class HouseValues:
     def __init__(self, params):
         self.rent_ratio = params['RENTAL_YIELD'] / 12
@@ -76,7 +92,8 @@ class HouseValues:
         level 'acp': one factor for every region of the ACP. level 'ap': each region's factor is proportional to its
         Census mean rent (shrunk toward its municipality's, census_ap_rent) over its expected quality (Census shares
         of input/dpp_2010_quali.csv, as the generator draws them) x its index; house sizes share one distribution in
-        every region, so size drops out. The ACP's rented houses keep the Census mean rent."""
+        every region, so size drops out. HOUSE_CLASS_VALUES 'census': the class shares of input/dpp_2010_quali_v2.csv,
+        each class weighted by its value step and mean rooms. The ACP's rented houses keep the Census mean rent."""
         census = pd.read_csv('input/rent_AP_2010.csv', sep=';').set_index('AREAP')
         acp_of = pd.read_csv('input/ACPs_MUN_CODES.csv', sep=';').drop_duplicates('cod_mun').set_index(
             'cod_mun').ACPs.to_dict()
@@ -84,8 +101,26 @@ class HouseValues:
         relative = {r: 1.0 for r in regions}
         if level == 'ap':
             rent = census_ap_rent(census, regions)
-            shares = pd.read_csv('input/dpp_2010_quali.csv', dtype={'areap': str}).set_index('areap')
-            quality = shares[['DPP0', 'DPP1', 'DPP2', 'DPP3', 'DPP4', 'DPP5']] @ np.array([.5, 1, 2, 3, 4, 5])
+            from agents.house import House
+            shares = pd.read_csv('input/dpp_2010_quali_v2.csv' if House.steps else 'input/dpp_2010_quali.csv',
+                                 dtype={'areap': str}).set_index('areap')
+            labels = [.5, 1, 2, 3, 4, 5]
+            classes = shares[['DPP0', 'DPP1', 'DPP2', 'DPP3', 'DPP4', 'DPP5']]
+            if House.steps:
+                # HOUSE_CLASS_VALUES 'census': the expected value per unit of size of the region's class mix, sizes
+                # in proportion to the classes' mean rooms (world/generator.class_sizes)
+                quality = {}
+                for r in regions:
+                    rooms = House.rooms.get(r[:7])
+                    if r not in classes.index or not rooms:
+                        continue
+                    s = classes.loc[r].to_numpy()
+                    m = np.array([np.average(rooms[q][0], weights=rooms[q][1]) if q in rooms else 0.0 for q in labels])
+                    step = np.array([House.step(r, q) for q in labels])
+                    quality[r] = float((s * m * step).sum() / (s * m).sum()) if (s * m).sum() > 0 else 0.0
+                quality = pd.Series(quality)
+            else:
+                quality = classes @ np.array(labels)
             relative = {r: rent[r] / (quality[r] * regions[r].index) for r in regions
                         if r in rent and quality.get(r, 0) > 0 and regions[r].index > 0}
         model = defaultdict(list)
