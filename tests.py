@@ -2946,6 +2946,29 @@ check("HOUSING_BIDDING 'filatova': tightness (NB - NS) / (NB + NS) at least zero
       and _hb2.calls == [('rich', 1, 120.0), ('poor', 1, 105.0), ('rich', 2, 108.0), ('mid', 2, 95.0)],
       f"{_hb.calls} / {_hb2.calls}")
 
+# HOUSING_SEARCH 'means': means with a loan capped at savings / (1 - cap), houses drawn among those within means
+def _hs_terms(search, savings=10.0, smw=100.0):
+    _p = {'CAPPED_TOP_VALUE': 1.3, 'CAPPED_LOW_VALUE': .7, 'MAX_LOAN_TO_VALUE': .8, 'MAX_LOAN_TO_VALUE_FGTS': .84,
+          'MAX_LOAN_TO_VALUE_SBPE': .9, 'HOUSING_PURCHASE': 'occupy', 'HOUSING_SEARCH': search}
+    _fam = _cd_ns(savings=savings, bank_savings=0.0, savings_with_loan=smw, loan_rate='fgts')
+    return _HB.terms(_fam, _cd_ns(PARAMS=_p)), _cd_ns(PARAMS=_p)
+
+
+_hs_t, _hs_sim = _hs_terms('means')
+_hs_prices = [p / 10 for p in range(300, 625)]
+_hs_paid = [p * _hs_t[4] if _hs_t[1] / p > _hs_t[2] else (_hs_t[1] + p) / 2 for p in _hs_prices]
+_hs_h = [_cd_ns(id=1, price=50.0, is_occupied=False), _cd_ns(id=2, price=70.0, is_occupied=False),
+         _cd_ns(id=3, price=40.0, is_occupied=True)]
+check("HOUSING_SEARCH 'means': savings 10 at an 0.84 cap give means 62.5 (100 under 'sample'); every price buy() "
+      "would pay passes the cap; only the vacant house within means is drawn from; 'sample' and cash buyers unchanged",
+      abs(_hs_t[1] - 62.5) < 1e-9 and _hs_terms('sample')[0][1] == 100.0
+      and _hs_terms('means', savings=120.0, smw=150.0)[0][1] == 150.0
+      and _hs_terms('means', savings=-1.0)[0][1] == -1.0
+      and max((pd_ - 10.0) / pd_ for pd_ in _hs_paid) <= .84 + 1e-12
+      and [h.id for h in _HB().reachable(_hs_h, _hs_t, _hs_sim)] == [1]
+      and _HB().reachable(_hs_h, _hs_terms('sample')[0], _hs_terms('sample')[1]) is _hs_h,
+      f"means {_hs_t[1]}, max loan share {max((pd_ - 10.0) / pd_ for pd_ in _hs_paid):.4f}")
+
 # House.land_cost: without land_base, LOT_COST of the value; with it, value - (1 - lot) x value at the ACP factor,
 # at least zero, so value - land is the same in every region above the floor
 _lc_saved = dict(_hv_House.area_scale), dict(_hv_House.land_base)
@@ -3110,8 +3133,8 @@ if _un_fam is not None and _un_vacant:
     check("Unions: separation sends the man out with half the savings, the children and house stay with the woman",
           _un_new is not _un_fam and _un_new.house is not None and _un_fam.house is _un_house
           and all(k.family is _un_fam for k in _un_kids) and _un_woman.partner is None and _un_man.partner is None
-          and abs(_un_fam.savings + _un_new.savings - _un_sav) < 1e-9
-          and (_un_new.house.owner_id == _un_new.id or abs(_un_fam.savings - _un_sav / 2) < 1e-9)
+          and abs(_un_fam.savings - _un_sav / 2) < 1e-9
+          and (_un_new.house.owner_id == _un_new.id or abs(_un_fam.savings + _un_new.savings - _un_sav) < 1e-9)
           and all(_mp_gap()[r] == _mp_before.get(r, 0) for r in _mp_gap()),
           f"new {_un_new is not _un_fam}, savings {_un_fam.savings:.3f} + {_un_new.savings:.3f} of {_un_sav:.3f}")
 else:

@@ -125,9 +125,28 @@ def target_population(sim, mun_code):
     return sim.pop_start[mun_code] * sim.pop_growth[mun_code] ** years
 
 
+def migrant_income(sim):
+    """MIGRANT_INCOME 'census2022': the permanent income per member aged 10+ of each municipality's immigrant families,
+    its residents' mean times the Census ratio of arrivals from outside the area to stayers (1 where it has none)"""
+    if getattr(sim, 'migrant_ratio', None) is None:
+        t = pd.read_csv('input/census2022_migrant_income.csv', sep=';', dtype={'cod_mun': str})
+        sim.migrant_ratio = dict(zip(t.cod_mun, t.ratio))
+    total, adults = defaultdict(float), defaultdict(int)
+    for f in sim.families.values():
+        n = sum(1 for m in f.members.values() if m.age >= 10)
+        if n and f.region_id:
+            total[f.region_id[:7]] += f.get_permanent_income()
+            adults[f.region_id[:7]] += n
+    return {mun: total[mun] / adults[mun] * sim.migrant_ratio.get(mun, 1.0) for mun in adults}
+
+
 def immigration(sim):
-    """Adjust population for immigration: each municipality's shortfall is housed, and its excess removed, within it"""
+    """Adjust population for immigration: each municipality's shortfall is housed, and its excess removed, within it.
+    HOUSEHOLD_ACCESS 'credit': each immigrant family, its members' money as savings, tries a purchase among the
+    municipality's vacant houses for sale before renting there"""
     number_new_families = 0
+    credit = sim.PARAMS.get('HOUSEHOLD_ACCESS', 'market') == 'credit'
+    income = migrant_income(sim) if sim.PARAMS.get('MIGRANT_INCOME', 'off') == 'census2022' else None
 
     for mun_code, pop in list(sim.mun_pops.items()):
         estimated_pop = target_population(sim, mun_code)
@@ -170,12 +189,31 @@ def immigration(sim):
                     continue
                 families.append(f)
 
+            if income is not None and mun_code in income:
+                for f in families:
+                    f.permanent_income = income[mun_code] * sum(1 for m in f.members.values() if m.age >= 10)
+                    f.start_permanent_income()
+
             # Some might have tried to buy houses but failed, pass them directly to the rental market
             homeless = [f for f in families if f.house is None]
             # Only the vacant houses of the municipality whose shortfall they fill
             vacant = [h for h in sim.houses.values()
                       if h.family_id is None and h.family_owner and h.region_id[:7] == mun_code]
-            sim.housing.rental.rental_market(homeless, sim, to_rent=vacant)
+            brought = {}
+            if credit:
+                for_sale = sorted((h for h in sim.housing.for_sale
+                                   if h.family_id is None and h.region_id[:7] == mun_code), key=lambda h: h.id)
+                homeless.sort(key=lambda f: f.get_permanent_income(), reverse=True)
+                for f in homeless:
+                    f.savings = brought[f.id] = sum(m.money for m in f.members.values())
+                    for m in f.members.values():
+                        m.money = 0
+                    if not settle(sim, f, for_sale=for_sale, to_rent=vacant):
+                        for m in f.members.values():
+                            m.money = f.savings / len(f.members)
+                        f.savings = 0
+            else:
+                sim.housing.rental.rental_market(homeless, sim, to_rent=vacant)
 
             # Only keep families that have houses
             families = [f for f in families if f.house is not None]
@@ -186,9 +224,12 @@ def immigration(sim):
             agents = [a for a in new_agents.values() if a.family in families]
 
             # Has to come after we allocate households so that we know where the agents live
+            # The money immigrants bring: their members' money, or the savings it became before housing
+            sim.ledger['immigrants'] += sum(brought.get(f.id, 0) for f in families)
             for a in agents:
                 sim.agents[a.id] = a
-                sim.ledger['immigrants'] += a.money
+                if a.family.id not in brought:
+                    sim.ledger['immigrants'] += a.money
                 sim.update_pop(None, a.region_id)
 
         elif pop > estimated_pop:
@@ -362,16 +403,35 @@ def household_income(family):
     family.start_permanent_income()
 
 
-def settle(sim, family):
-    """A new household buys a vacant house for sale it can afford, else rents; False when it finds neither"""
-    for_sale = sorted((h for h in sim.housing.for_sale if h.family_id is None), key=lambda h: h.id)
-    if for_sale and family.savings > 0:
+def settle(sim, family, for_sale=None, to_rent=None):
+    """A new household buys a vacant house for sale it can afford, else rents; False when it finds neither.
+    for_sale and to_rent default to the metro's vacant houses for sale and family-owned vacant houses.
+    HOUSEHOLD_ACCESS 'market': it tries a purchase only with savings, at market credit terms. 'credit': it tries one
+    at the credit terms of the month's housing market for its income (market terms before the first housing market)"""
+    if for_sale is None:
+        for_sale = sorted((h for h in sim.housing.for_sale if h.family_id is None), key=lambda h: h.id)
+    if sim.PARAMS.get('HOUSEHOLD_ACCESS', 'market') == 'credit':
+        if for_sale:
+            cuts = sim.housing.credit_cuts or (-np.inf, -np.inf)
+            sim.housing.credit_terms(sim, family, family.get_permanent_income(), cuts)
+            sim.housing.negotiating(family, for_sale, sim, sim.stats.vacancy_rate)
+    elif for_sale and family.savings > 0:
         family.savings_with_loan = family.savings + family.bank_savings + sim.central.max_loan(family)[0]
         family.loan_rate = 'market'
         sim.housing.negotiating(family, for_sale, sim, sim.stats.vacancy_rate)
     if family.house is None:
-        sim.housing.rental.rental_market([family], sim)
+        sim.housing.rental.rental_market([family], sim, to_rent=to_rent)
     return family.house is not None
+
+
+def savings_share(sim, family):
+    """A member's per-person share of the household's savings, cash and bank deposits, none when they are a debt"""
+    return max(0.0, family.savings + sim.central.sum_deposits(family)) / len(family.members)
+
+
+def take_savings(sim, family, amount):
+    """The household's savings less `amount`, its bank deposits withdrawn into cash"""
+    family.savings = family.grab_savings(sim.central, sim.clock.year, sim.clock.months) - amount
 
 
 def separate(sim, woman):
@@ -405,23 +465,33 @@ def lives_with_adults(agent):
 
 def unite(sim, woman, man):
     """The couple forms a household of its own when both live with other adults, else the one who does moves in with
-    the other, else the man's household moves in with the woman's. Undone when a new household finds no house."""
+    the other, else the man's household moves in with the woman's. Undone when a new household finds no house.
+    HOUSEHOLD_ACCESS 'credit': each partner forming a new household brings a per-person share of the savings of the
+    household left"""
     w_out = lives_with_adults(woman)
     m_out = lives_with_adults(man)
     if w_out and m_out:
         old_w, old_m = woman.family, man.family
         new = list(sim.generator.create_families(1).values())[0]
+        shares = None
+        if sim.PARAMS.get('HOUSEHOLD_ACCESS', 'market') == 'credit':
+            shares = savings_share(sim, old_w), savings_share(sim, old_m)
+            new.savings = sum(shares)
         old_w.remove_agent(woman)
         old_m.remove_agent(man)
         new.add_agent(woman)
         new.add_agent(man)
         household_income(new)
         if not settle(sim, new):
+            new.savings = 0
             new.remove_agent(woman)
             new.remove_agent(man)
             old_w.add_agent(woman)
             old_m.add_agent(man)
             return
+        if shares is not None:
+            take_savings(sim, old_w, shares[0])
+            take_savings(sim, old_m, shares[1])
         sim.families[new.id] = new
         new.relatives.update((old_w.id, old_m.id))
         sim.update_pop(old_w.region_id, new.region_id)

@@ -18,6 +18,8 @@ class HousingMarket:
         self.for_sale = set()
         self.policy_year = 0
         self.policy_percentages = defaultdict(dict)
+        # The month's income cut-offs of the FGTS and SBPE credit lines among the families looking to buy
+        self.credit_cuts = None
 
     @staticmethod
     def process_monthly_rent(sim):
@@ -122,6 +124,20 @@ class HousingMarket:
         # Run the market
         self.allocate_houses(sim, looking)
 
+    @staticmethod
+    def credit_terms(sim, f, income, cuts):
+        """The family's credit line by income: FGTS terms below cuts[0], SBPE below cuts[1], market terms above.
+        Sets its loan_rate and savings_with_loan (savings, bank savings and the largest loan)"""
+        if income < cuts[0]:
+            f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f, flag='fgts', table_type='price')[0]
+            f.loan_rate = 'fgts'
+        elif income < cuts[1]:
+            f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f, flag='sbpe')[0]
+            f.loan_rate = 'sbpe'
+        else:
+            f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f)[0]
+            f.loan_rate = 'market'
+
     def allocate_houses(self, sim, looking):
         """ This function manipulates both lists for families that are purchasing or renting
             and houses that are available for rent or purchase.
@@ -136,19 +152,11 @@ class HousingMarket:
         # Check families that have access to subsidised rates
         # First FGTS, then SBPE, then MARKET
         incomes = np.array([f.get_permanent_income() for f in looking])
-        fgts_quantiles_value = np.quantile(incomes, sim.PARAMS['FGTS_INCOME_QUANTILE'])
-        sbpe_quantiles_value = np.quantile(incomes, sim.PARAMS['SBPE_INCOME_QUANTILE'])
+        self.credit_cuts = (np.quantile(incomes, sim.PARAMS['FGTS_INCOME_QUANTILE']),
+                            np.quantile(incomes, sim.PARAMS['SBPE_INCOME_QUANTILE']))
 
         for f, income in zip(looking, incomes):
-            if income < fgts_quantiles_value:
-                f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f, flag='fgts', table_type='price')[0]
-                f.loan_rate = 'fgts'
-            elif income < sbpe_quantiles_value:
-                f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f, flag='sbpe')[0]
-                f.loan_rate = 'sbpe'
-            else:
-                f.savings_with_loan = f.savings + f.bank_savings + sim.central.max_loan(f)[0]
-                f.loan_rate = 'market'
+            self.credit_terms(sim, f, income, self.credit_cuts)
 
         # Family with the largest savings
         family_maximum_purchasing_power = max(looking, key=lambda fam: fam.savings_with_loan)
@@ -234,13 +242,22 @@ class HousingMarket:
                 # (same quality as household savings distribution quantile)
                 self.negotiating(family, houses_to_sell_by_quality[quality_key], sim, vacancy)
 
+    def reachable(self, houses, terms, sim):
+        """HOUSING_SEARCH 'means': the houses a family draws its market from, those not occupied it can bid on.
+        'sample': all of them"""
+        if sim.PARAMS.get('HOUSING_SEARCH', 'sample') != 'means':
+            return houses
+        occupy = terms[6]
+        return [h for h in houses if not (occupy and h.is_occupied) and self.bid(h, terms) is not None]
+
     def negotiating(self, family, for_sale, sim, vacancy):
-        my_market = sim.seed.sample(for_sale, min(len(for_sale), int(sim.PARAMS['SIZE_MARKET']) * 3))
+        terms = self.terms(family, sim)
+        candidates = self.reachable(for_sale, terms, sim)
+        my_market = sim.seed.sample(candidates, min(len(candidates), int(sim.PARAMS['SIZE_MARKET']) * 3))
         my_market.sort(key=lambda h: h.price, reverse=True)
         # If family has enough funds, or successfully gets a loan, it buys the first house of the stack.
         # Only houses that are within savings or savings plus loan compose each family individual market
         # Otherwise, it tries another one.
-        terms = self.terms(family, sim)
         savings, savings_with_mortgage, capped_low_value, occupy = terms[0], terms[1], terms[3], terms[6]
         location = getattr(sim, 'location_choice', None)
         if location is not None and location.ready:
@@ -296,10 +313,12 @@ class HousingMarket:
             location = None
         markets = {}
         for family in families:
-            my_market = sim.seed.sample(for_sale, min(len(for_sale), int(sim.PARAMS['SIZE_MARKET']) * 3))
-            my_market.sort(key=lambda h: h.price, reverse=True)
             t = self.terms(family, sim)
-            markets[id(family)] = (t[:2] + (cap, t[3], (cap + 1) / 2) + t[5:], my_market)
+            t = t[:2] + (cap, t[3], (cap + 1) / 2) + t[5:]
+            candidates = self.reachable(for_sale, t, sim)
+            my_market = sim.seed.sample(candidates, min(len(candidates), int(sim.PARAMS['SIZE_MARKET']) * 3))
+            my_market.sort(key=lambda h: h.price, reverse=True)
+            markets[id(family)] = (t, my_market)
         sold = set()
         active = list(families)
         while active:
@@ -352,6 +371,11 @@ class HousingMarket:
             max_loan_to_value = params['MAX_LOAN_TO_VALUE_SBPE']
         else:
             max_loan_to_value = params['MAX_LOAN_TO_VALUE']
+        if params.get('HOUSING_SEARCH', 'sample') == 'means' and savings_with_mortgage > savings:
+            # The most a family can pay with a loan: what its savings cover as the down payment the cap leaves
+            savings_with_mortgage = min(savings_with_mortgage,
+                                        max(savings, savings / (1 - max_loan_to_value)) if max_loan_to_value < 1
+                                        else savings_with_mortgage)
 
         occupy = params.get('HOUSING_PURCHASE', 'occupy') == 'occupy'
         return (savings, savings_with_mortgage, capped_top_value, capped_low_value, capped_price_factor,

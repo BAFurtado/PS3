@@ -408,8 +408,8 @@ LOAN_PAYMENT_TO_PERMANENT_INCOME = 0.35
 # MAX_LOAN_PAYMENT_TO_WEALTH=.4
 # Refers to the maximum rate of the loan on the value of the estate
 MAX_LOAN_TO_VALUE = 0.8
-# Subsidised credit channels allow higher LTV — FGTS/MCMV effectively 0-5% down payment
-MAX_LOAN_TO_VALUE_FGTS = 0.95
+# Share of the price FGTS loans and MCMV subsidies cover (MCMV-FGTS contracts for new units, 2010-22, median)
+MAX_LOAN_TO_VALUE_FGTS = 0.84
 MAX_LOAN_TO_VALUE_SBPE = 0.90
 # This parameter refers to the total amount of resources available at the bank.
 MAX_LOAN_BANK_PERCENT = 0.6
@@ -457,6 +457,10 @@ HOUSING_PURCHASE = 'occupy'
 # priced as now at (ask + bid) / 2; bids are capped at the ask x (1 + ε), ε = (buyers - houses) / (buyers + houses) of
 # the submarket, at least zero, in place of CAPPED_TOP_VALUE (markets/housing.py)
 HOUSING_BIDDING = 'off'
+# 'sample': a buyer draws 3 x SIZE_MARKET houses at random from its submarket and its means are savings plus its
+# largest loan. 'means': its means with a loan are at most savings / (1 - its loan-to-value cap), and it draws the
+# houses from those it can bid on (not occupied, within its means) (markets/housing.py terms, reachable)
+HOUSING_SEARCH = 'means'
 
 # RENTAL #######################
 # Reais (2010) per model money unit (κ). Converts Census income into each family's initial permanent income, which
@@ -557,6 +561,16 @@ MARRIAGE_CHECK_PROBABILITY = 0.03
 # the household's savings, and adults not in a union form one at the Census 2010 rate of their sex and age
 # (input/union_rates_2010.csv); a new household buys a house if it can afford one, else rents.
 MARRIAGE = 'census'
+# 'market': a new household from a union or a separation tries a purchase only when it has savings, at market credit
+# terms, and partners leaving for a union bring no savings. 'credit': it is given the credit terms of that month's
+# housing market by income (FGTS, SBPE, market), tries a purchase whatever its savings, each partner leaving for a
+# union brings a per-person share of the household's savings, and immigrants try a purchase in their municipality
+# before renting.
+HOUSEHOLD_ACCESS = 'credit'
+# 'off': immigrant families start with permanent income 1. 'census2022': their permanent income is the municipality's
+# mean permanent income per resident aged 10+ times the ratio of arrivals from outside the concentration area to stayers
+# in household income per capita (Census 2022, input/census2022_migrant_income.csv), times their members aged 10+.
+MIGRANT_INCOME = 'census2022'
 
 # CONSUMPTION #############################################################
 # Fraction of permanent income actually spent on goods; remainder flows to savings.
