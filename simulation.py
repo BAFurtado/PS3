@@ -71,6 +71,10 @@ class Simulation:
         self.seed = random.Random(self._seed)
         self.seed_np = np.random.RandomState(self._seed)
         self.generator = Generator(self)
+        # POLICY_MELHORIAS upgrades quality .5 to 1 on the label classes only
+        if self.PARAMS.get('POLICY_MELHORIAS') and self.PARAMS.get('HOUSE_CLASS_VALUES', 'label') == 'census':
+            raise ValueError("POLICY_MELHORIAS needs HOUSE_CLASS_VALUES 'label': its upgrade from quality .5 to 1 is "
+                             "defined on the label classes, not on the Census dwelling classes")
         # HOUSE_CLASS_VALUES 'census': value steps and rooms by dwelling class from the Census 2010 sample
         House.steps, House.rooms = class_tables() if self.PARAMS.get('HOUSE_CLASS_VALUES', 'label') == 'census' \
             else ({}, {})
@@ -297,6 +301,9 @@ class Simulation:
                     house.rent_data = house.rent_data[0] * factor, house.rent_data[1]
         if self.PARAMS.get('LAND_RULE', 'share') == 'residual':
             House.set_land_index(self.houses.values(), self.regions)
+        House.build_mix = None
+        if House.steps:
+            House.set_build_mix(self.houses.values())
         # Also for a population loaded from file
         set_sector_productivity(self, self.firms.values())
         Agent.wage_profile = self.wage_profile()

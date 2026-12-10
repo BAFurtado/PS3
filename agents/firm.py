@@ -941,10 +941,18 @@ class ConstructionFirm(Firm):
         # Draw quality first, then size conditional on quality.
         # Low quality → small footprint (cheap absolute price, accessible to FGTS families).
         # High quality → large footprint (high absolute price, upscale market).
-        b, c, d = 0.38, 0.3, 0.1
-        building_quality = seed_np.choice([1, 2, 3, 4], p=[1 - (b + c + d), b, c, d])
-        mu, sigma = self._SIZE_PARAMS[building_quality]
-        building_size = seed_np.lognormal(mu, sigma)
+        mix = House.build_mix
+        if mix is None:
+            b, c, d = 0.38, 0.3, 0.1
+            building_quality = seed_np.choice([1, 2, 3, 4], p=[1 - (b + c + d), b, c, d])
+            mu, sigma = self._SIZE_PARAMS[building_quality]
+            building_size = seed_np.lognormal(mu, sigma)
+        else:
+            # HOUSE_CLASS_VALUES 'census': a class from 2 to 5 at its share of the 2010 stock, size in proportion to
+            # Census rooms drawn for the class
+            building_quality = int(seed_np.choice(mix['classes'], p=mix['p']))
+            rooms, weights = mix['rooms'][building_quality]
+            building_size = max(10.0, mix['m2_per_room'] * seed_np.choice(rooms, p=weights))
 
         # Productivity is drawn once per firm from [1 - MULTIPLIER*MARKUP, 1.0], over its mean in the building cost
         # (world/house_values.py). Lower productivity → higher building cost → fewer profitable projects.
@@ -1034,10 +1042,12 @@ class ConstructionFirm(Firm):
                 self.land_schedule[date] += cost_of_land / months
 
     def take_contract(self, regions, params, sim, seed_np, ceiling, works_factor):
-        """MCMV_COMMISSION: the firm signs a contract to build one quality-1 unit for `ceiling` in a licensed region,
-        drawn at random among those where ceiling - works - land is positive and it can pay the land from free cash.
-        The works cost is scaled by `works_factor` {2-digit state code: factor}. Returns whether it signed"""
+        """MCMV_COMMISSION: the firm signs a contract to build one quality-1 unit (class 2 under HOUSE_CLASS_VALUES
+        'census') for `ceiling` in a licensed region, drawn at random among those where ceiling - works - land is
+        positive and it can pay the land from free cash. The works cost is scaled by `works_factor` {2-digit state
+        code: factor}. Returns whether it signed"""
         size = seed_np.lognormal(*self._SIZE_PARAMS[1])
+        quality = 2 if House.build_mix is not None else 1
         if not self.productivity:
             self.productivity = seed_np.randint(100 - int(params['CONSTRUCTION_FIRM_MARKUP_MULTIPLIER'] *
                                                 params["MARKUP"] * 100), 101) / 100
@@ -1047,14 +1057,15 @@ class ConstructionFirm(Firm):
         for r in regions:
             if r.licenses <= 0 or self.total_balance <= r.license_price:
                 continue
-            land = House.land_cost(r.id, r.index * size, params["LOT_COST"], r.index)
-            works = sim.house_values.build_cost(r.id, size, 1, self.productivity) * works_factor[r.id[:2]]
+            value = r.index * size if quality == 1 else House.step(r.id, quality) * r.index * size
+            land = House.land_cost(r.id, value, params["LOT_COST"], r.index)
+            works = sim.house_values.build_cost(r.id, size, quality, self.productivity) * works_factor[r.id[:2]]
             if ceiling - works - land > 0 and free_cash >= land:
                 profitable.append((r, works))
         if not profitable:
             return False
         region, works = sim.seed.choice(profitable)
-        self.start_project(region, size, 1, works, params, contract=ceiling)
+        self.start_project(region, size, quality, works, params, contract=ceiling)
         return True
 
     def labor_signals(self, params):

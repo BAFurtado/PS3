@@ -506,8 +506,9 @@ RENTAL_YIELD = 0.0664
 # per m², sizes lognormal around the region's mean floor area. 'census': input/dpp_2010_quali_v2.csv (each tract in
 # one class, auxiliary/dpp_classes_2010.py), value per m² multiplied by the class's Census 2010 rent step in the ACP
 # and sizes in proportion to Census rooms of the class (input/quality_rent_2010.csv, input/quality_rooms_2010.csv,
-# auxiliary/quality_census_2010.py). Building costs keep the labels.
-HOUSE_CLASS_VALUES = 'label'
+# auxiliary/quality_census_2010.py). Builders build classes 2 to 5 at their shares of the 2010 stock, sizes from Census
+# rooms of the class, MCMV commissions class 2. Building costs keep the labels.
+HOUSE_CLASS_VALUES = 'census'
 # Maximum fraction of permanent income a household will commit to rent when choosing to move.
 # 0.3 matches the Brazilian "comprometimento de renda" standard used in PlanHab/MCMV eligibility.
 # Applies only to already-housed families in maybe_move; homeless families are unaffected.

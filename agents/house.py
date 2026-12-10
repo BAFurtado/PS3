@@ -1,5 +1,8 @@
+from collections import Counter
 from enum import Enum
 from math import e
+
+import numpy as np
 
 
 class Owner(Enum):
@@ -24,6 +27,29 @@ class House:
     steps = {}
     # HOUSE_CLASS_VALUES 'census': {municipality code: {quality: (rooms, weights)}}, Census rooms by class
     rooms = {}
+    # HOUSE_CLASS_VALUES 'census': what builders build, set at start-up by set_build_mix
+    build_mix = None
+
+    @staticmethod
+    def set_build_mix(houses):
+        """HOUSE_CLASS_VALUES 'census': classes 2 to 5 at their shares of the 2010 stock, Census rooms by class from
+        the table of the municipality holding most houses (the tables are by ACP), and the stock's m² per room
+        (sizes over the class mean rooms)"""
+        houses = list(houses)
+        classes = [2, 3, 4, 5]
+        counts = np.array([sum(1 for h in houses if h.quality == q) for q in classes], dtype=float)
+        municipalities = Counter(h.region_id[:7] for h in houses)
+        rooms = next((House.rooms[m] for m, _ in municipalities.most_common() if m in House.rooms), None)
+        if not counts.sum() or not rooms or not all(q in rooms for q in classes):
+            House.build_mix = None
+            return
+        mean_rooms = {m: {q: np.average(r, weights=w) for q, (r, w) in House.rooms[m].items()}
+                      for m in municipalities if m in House.rooms}
+        room_total = sum(mean_rooms[h.region_id[:7]][h.quality] for h in houses if h.region_id[:7] in mean_rooms)
+        size_total = sum(h.size for h in houses if h.region_id[:7] in mean_rooms)
+        House.build_mix = {'classes': classes, 'p': counts / counts.sum(),
+                           'rooms': {q: (rooms[q][0], rooms[q][1] / rooms[q][1].sum()) for q in classes},
+                           'm2_per_room': size_total / room_total}
 
     @staticmethod
     def step(region_id, quality):

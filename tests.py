@@ -2818,7 +2818,8 @@ _hv_plan = next(iter(_hv_b2.building.values()), None)
 _hv_ok_plan = (_hv_plan is not None and abs(
     _hv_plan['cost'] * _hv_b2.prices - _hv.build_cost(_hv_rid, _hv_plan['size'], _hv_plan['quality'],
                                                       _hv_b2.productivity)) < 1e-9
-               and abs(1e9 - _hv_b2.total_balance - _hv_plan['quality'] * _hv_reg.index * _hv_plan['size']
+               and abs(1e9 - _hv_b2.total_balance - _hv_House.step(_hv_rid, _hv_plan['quality']) * _hv_reg.index
+                       * _hv_plan['size']
                        * _hv.price_scale * _hv_House.area_scale.get(_hv_rid, 1.0) * sim.PARAMS['LOT_COST']) < 1e-6)
 check("House values: rent level kept, cost by Sinapi state and CUB standards, builder plans in money",
       _hv_ok_level and _hv_ok_cost and _hv_ok_plan,
@@ -2893,8 +2894,11 @@ check("census_ap_rent: areas shrink toward the municipal mean by the estimated k
       and _car_v['1100015001003'] == 300.0 and _car_v['1100023001001'] == 300.0, f"{_car_v}")
 
 # RENT_LEVEL 'census_ap': same ACP mean rent, each area's factor proportional to its shrunk Census rent over its
-# expected quality x index
+# expected quality x index (label classes)
+_ra_steps = _hv_House.steps
+_hv_House.steps = {}
 _ra = _hv.census_rent_scale(sim.houses.values(), sim.regions, 'ap')
+_hv_House.steps = _ra_steps
 _ra_rents = [float(h.rent_data[0]) * _ra[h.region_id] for h in sim.houses.values()
              if h.rent_data is not None and h.family_id is not None]
 _ra_rent = _car(_rl_census, list(sim.regions))
@@ -3051,6 +3055,8 @@ check("FgtsAccounts.amortize: only the 36-month member's 10 pays down the loan, 
 # every class for Teresina, class 2 at 2, and steps rising from class 2 to 5
 from agents.house import House as _HC
 from world.house_values import class_tables as _ct
+_hc_saved = _HC.steps, _HC.rooms, _HC.build_mix
+_HC.steps = {}
 _hc_label = _HC.step('2211001000000', 3)
 _hc_steps, _hc_rooms = _ct()
 _HC.steps = _hc_steps
@@ -3060,6 +3066,26 @@ check("HOUSE_CLASS_VALUES: label without tables; Teresina steps from the Census,
       "every class",
       _hc_label == 3 and _hc_t[2] == 2.0 and _hc_t[2] < _hc_t[4] < _hc_t[5]
       and set(_hc_rooms['2211001']) == {.5, 1, 2, 3, 4, 5}, f"{_hc_t}")
+
+# HOUSE_CLASS_VALUES 'census' build mix: classes 2-5 at their stock shares (classes .5 and 1 left out), m² per room
+# = stock size over class mean rooms; none without the tables
+class _BmH:
+    def __init__(self, q, size):
+        self.quality, self.size, self.region_id = q, size, '2211001000000'
+_bm_stock = [_BmH(.5, 30.0), _BmH(1, 60.0), _BmH(2, 70.0), _BmH(2, 70.0), _BmH(3, 80.0), _BmH(5, 150.0)]
+_HC.steps, _HC.rooms = _hc_steps, _hc_rooms
+_HC.set_build_mix(_bm_stock)
+_bm = _HC.build_mix
+_bm_mr = {q: np.average(r, weights=w) for q, (r, w) in _hc_rooms['2211001'].items()}
+_bm_m2 = sum(h.size for h in _bm_stock) / sum(_bm_mr[h.quality] for h in _bm_stock)
+_HC.steps, _HC.rooms = {}, {}
+_HC.set_build_mix(_bm_stock)
+_bm_none = _HC.build_mix
+_HC.steps, _HC.rooms, _HC.build_mix = _hc_saved
+check("HOUSE_CLASS_VALUES build mix: classes 2-5 at shares .5/.25/0/.25, m² per room from the stock, none without "
+      "tables",
+      _bm['classes'] == [2, 3, 4, 5] and np.allclose(_bm['p'], [.5, .25, 0, .25])
+      and abs(_bm['m2_per_room'] - _bm_m2) < 1e-9 and _bm_none is None, f"{_bm['p']} {_bm['m2_per_room']}")
 
 # FGTS_FUNDS_CARRY: unlent money stays within the year, a new year starts from its own month
 _fc = _HB()
@@ -3474,20 +3500,22 @@ _cm_free = _cm.free_cash() - sim.PARAMS.get('FIRM_CAPITAL_MONTHS', 0) * _cm.capa
     sim.PARAMS['PRODUCTIVITY_EXPONENT'], sim.PARAMS['PRODUCTIVITY_MAGNITUDE_DIVISOR'])
 _cm_balance0, _cm_before = _cm.total_balance, set(_cm.building)
 _cm_lic = {r.id: r.licenses for r in _cm_regions}
+_cm_q = 2 if _hv_House.build_mix is not None else 1
 _cm_signed = _cm.take_contract(_cm_regions, sim.PARAMS, sim, sim.seed_np, _cm_ceiling, _cm_factor)
 _cm_new = [k for k in _cm.building if k not in _cm_before]
 _cm_ok = _cm_signed and len(_cm_new) == 1
 if _cm_ok:
     _b = _cm.building[_cm_new[0]]
-    _land = {r.id: r.index * _b["size"] * _hv_House.scale(r.id) * sim.PARAMS['LOT_COST'] for r in _cm_regions}
-    _profit = {r.id: _cm_ceiling - sim.house_values.build_cost(r.id, _b['size'], 1, _cm.productivity) * 1.1
+    _land = {r.id: _hv_House.step(r.id, _cm_q) * r.index * _b["size"] * _hv_House.scale(r.id)
+             * sim.PARAMS['LOT_COST'] for r in _cm_regions}
+    _profit = {r.id: _cm_ceiling - sim.house_values.build_cost(r.id, _b['size'], _cm_q, _cm.productivity) * 1.1
                - _land[r.id] for r in _cm_regions
                if _cm_lic[r.id] > 0 and _cm_balance0 > r.license_price and _cm_free >= _land[r.id]}
     _best = _b['region']
-    _cm_ok = (_profit.get(_best, -1) > 0 and _b['quality'] == 1 and _b['contract'] == _cm_ceiling
+    _cm_ok = (_profit.get(_best, -1) > 0 and _b['quality'] == _cm_q and _b['contract'] == _cm_ceiling
               and abs(_cm_balance0 - _cm.total_balance - _land[_best]) < 1e-9
               and sim.regions[_best].licenses == _cm_lic[_best] - 1)
-check("MCMV_COMMISSION: a builder signs one quality-1 contract in a region where ceiling - works - land > 0,"
+check("MCMV_COMMISSION: a builder signs one contract (quality 1, class 2 under census values) in a region where ceiling - works - land > 0,"
       " paying its land",
       _cm_ok, f"signed {_cm_signed}, new projects {len(_cm_new)}")
 _cm_before = dict(_cm.building)
@@ -3505,7 +3533,7 @@ _cm.building = defaultdict(dict, _cm_others)
 _cm.total_quantity = _cm_tq
 _cm_unit, _cm_price = _cm.commissioned[-1] if _cm.commissioned else (None, None)
 check("MCMV_COMMISSION: a finished commissioned unit waits for hand-over, not for sale and not in the housing stock",
-      _cm_done is None and _cm_unit is not None and _cm_price == _cm_ceiling and _cm_unit.quality == 1
+      _cm_done is None and _cm_unit is not None and _cm_price == _cm_ceiling and _cm_unit.quality == _cm_q
       and _cm_unit not in _cm.houses_for_sale and _cm_unit.id not in sim.houses)
 
 _f.update_policy_families(sim.PARAMS['INCOME_MODALIDADES']['faixa1'], pooled=True)
