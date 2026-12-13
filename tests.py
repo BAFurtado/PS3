@@ -699,6 +699,7 @@ check(
 
 # A run that loads StoragedAgents gets a Generator whose counter starts at zero
 # while the population already holds ids it would mint.
+_gen_next = _gen._next_id
 _cached = {'i%011d' % i for i in range(1, 51)}
 _gen._next_id = 0
 _gen.resume_ids(_cached)
@@ -716,6 +717,7 @@ check(
     _gen._next_id == 0,
     f"_next_id={_gen._next_id}",
 )
+_gen._next_id = _gen_next
 
 # ── QLI fiscal leg (defect #5) ───────────────────────────────────────────────
 print("\n── QLI fiscal leg ───────────────────────────────────────────────────")
@@ -3803,12 +3805,18 @@ sim.headship = _hs_saved
 for _p in (_hs_mod.Headship.RATES, _hs_mod.Headship.HOUSEHOLDS):
     os.remove(_p)
 _hs_mod.Headship.RATES, _hs_mod.Headship.HOUSEHOLDS = _hs_paths
+_hs_part = pd.read_csv(_hs_paths[0], sep=';', dtype={'mun': str})
+with _sj_tmp.NamedTemporaryFile('w', suffix='.csv', delete=False) as _f:
+    _hs_part[_hs_part.mun != str(sim.geo.mun_codes[0])].to_csv(_f, sep=';', index=False)
+_hs_mod.Headship.RATES = _f.name
 try:
     _hs_mod.Headship(sim)
     _hs_raised = False
 except ValueError:
     _hs_raised = True
-check("HOUSEHOLD_FORMATION 'headship': an area without Census rates is refused", _hs_raised)
+os.remove(_hs_mod.Headship.RATES)
+_hs_mod.Headship.RATES = _hs_paths[0]
+check("HOUSEHOLD_FORMATION 'headship': a municipality without Census rates is refused", _hs_raised)
 
 # ── summary ──────────────────────────────────────────────────────────────────
 print(f"\n{'─' * 50}")
