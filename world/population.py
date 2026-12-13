@@ -442,8 +442,19 @@ def take_savings(sim, family, amount):
 
 def separate(sim, woman):
     """The man leaves the couple's household with half its savings; the woman keeps the children, the house and the
-    loans. Undone when he finds no house."""
+    loans. Undone when he finds no house. SEPARATION_HOME 'relatives': he may return to the household he came from
+    (world/headship.py)"""
     man, old = woman.partner, woman.family
+    home = sim.headship.home(man, old) if sim.headship is not None else None
+    if home is not None:
+        savings = old.grab_savings(sim.central, sim.clock.year, sim.clock.months)
+        home.savings += savings / 2
+        old.savings += savings - savings / 2
+        old.remove_agent(man)
+        home.add_agent(man)
+        woman.partner = man.partner = None
+        sim.update_pop(old.region_id, home.region_id)
+        return
     new = list(sim.generator.create_families(1).values())[0]
     old.remove_agent(man)
     new.add_agent(man)
@@ -509,6 +520,7 @@ def unite(sim, woman, man):
         if shares is not None:
             take_savings(sim, old_w, shares[0])
             take_savings(sim, old_m, shares[1])
+        woman.origin, man.origin = old_w.id, old_m.id
         sim.families[new.id] = new
         new.relatives.update((old_w.id, old_m.id))
         sim.update_pop(old_w.region_id, new.region_id)
@@ -517,11 +529,13 @@ def unite(sim, woman, man):
             sim.headship.formed(new)
     elif m_out:
         old_region_id = man.family.region_id
+        man.origin = man.family.id
         man.family.remove_agent(man)
         woman.family.add_agent(man)
         sim.update_pop(old_region_id, woman.family.region_id)
     elif w_out:
         old_region_id = woman.family.region_id
+        woman.origin = woman.family.id
         woman.family.remove_agent(woman)
         man.family.add_agent(woman)
         sim.update_pop(old_region_id, man.family.region_id)

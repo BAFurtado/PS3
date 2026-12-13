@@ -5,7 +5,10 @@ of its own only while the municipality is below its target, else it moves into t
 share of sons-in-law (input/headship_households.csv) and into the man's otherwise. While a municipality is below its
 target after the month's unions, a twelfth of the shortfall leaves home: adults 21 or older not in a union, and
 couples, who live with an older adult, drawn in proportion to the sum of their members' headship rates. A unit that
-finds no house stays where it was. Immigrant households take the Census persons per household of their zone."""
+finds no house stays where it was. Immigrant households take the Census persons per household of their zone.
+SEPARATION_HOME 'relatives': at or above the target, a separating man returns to the household he left to form or join
+the couple, at the Census share of men out of a union who live in a relative's household (input/separation_home.csv),
+when that household still has a house."""
 import math
 
 import numpy as np
@@ -19,6 +22,7 @@ AGES = np.arange(0, 80, 5)
 class Headship:
     RATES = 'input/headship_rates.csv'
     HOUSEHOLDS = 'input/headship_households.csv'
+    HOMES = 'input/separation_home.csv'
 
     def __init__(self, sim):
         self.sim = sim
@@ -33,6 +37,19 @@ class Headship:
         self.rates = {mun: {y: {s: gs.sort_values('age').rate.values for s, gs in gy.groupby('sex')}
                             for y, gy in g.groupby('year')} for mun, g in r.groupby('mun')}
         self.households = h
+        self.homes = None
+        if sim.PARAMS.get('SEPARATION_HOME', 'own') == 'relatives':
+            codes = pd.read_csv('input/ACPs_MUN_CODES.csv', sep=';').drop_duplicates('cod_mun')
+            acp_of = {str(m): a for m, a in zip(codes.cod_mun, codes.ACPs) if str(m) in muns}
+            s = pd.read_csv(self.HOMES, sep=';')
+            s = s[s.acp.isin(set(acp_of.values()))]
+            if set(acp_of.values()) - set(s.acp):
+                raise ValueError("SEPARATION_HOME 'relatives' has no Census shares for %s"
+                                 % sorted(set(acp_of.values()) - set(s.acp)))
+            # homes[mun][year]: share by age group
+            shares = {a: {y: (gy.sort_values('age').age.values, gy.sort_values('age').share.values)
+                          for y, gy in g.groupby('year')} for a, g in s.groupby('acp')}
+            self.homes = {m: shares[a] for m, a in acp_of.items()}
         self.target = {}
         self.count = {}
 
@@ -72,6 +89,28 @@ class Headship:
 
     def below(self, mun):
         return self.count.get(mun, 0) < self.target.get(mun, 0.0)
+
+    def home_share(self, mun, age):
+        w = self.weight()
+        out = []
+        for y in (2010, 2022):
+            ages, shares = self.homes[mun][y]
+            out.append(shares[max(int(np.searchsorted(ages, age, side='right')) - 1, 0)])
+        return (1 - w) * out[0] + w * out[1]
+
+    def home(self, man, old):
+        """SEPARATION_HOME 'relatives': the household a separating man returns to, None when he forms his own"""
+        if self.homes is None or old.region_id is None:
+            return None
+        mun = old.region_id[:7]
+        if self.below(mun):
+            return None
+        origin = self.sim.families.get(getattr(man, 'origin', None))
+        if origin is None or origin is old or origin.house is None:
+            return None
+        if self.sim.seed_np.rand() >= self.home_share(mun, man.age):
+            return None
+        return origin
 
     def formed(self, family):
         """A new household settled"""
@@ -149,6 +188,7 @@ class Headship:
         sim.families[new.id] = new
         new.relatives.add(old.id)
         old.relatives.add(new.id)
-        for _ in unit:
+        for m in unit:
+            m.origin = old.id
             sim.update_pop(old.region_id, new.region_id)
         self.formed(new)

@@ -567,6 +567,11 @@ SELF_BUILT = True
 # sex and age group times its persons (input/headship_rates.csv, 2010 to 2022). A couple forms its own only below the
 # target, and below it a twelfth of the shortfall leaves home each month (world/headship.py)
 HOUSEHOLD_FORMATION = 'headship'
+# Where a man goes after a separation (HOUSEHOLD_FORMATION 'headship'): 'own', a household of his own. 'relatives': while
+# the municipality is at or above its target, he returns to the household he left to form or join the couple, at the
+# Census share of men out of a union who live in a relative's household (input/separation_home.csv, by area and age),
+# when that household still has a house. Otherwise he forms his own
+SEPARATION_HOME = 'own'
 # Initial percentage of vacant houses
 HOUSE_VACANCY = 0.1
 # MAX_NUMBER OF HOUSES IN STOCK

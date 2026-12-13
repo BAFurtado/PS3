@@ -3818,6 +3818,85 @@ os.remove(_hs_mod.Headship.RATES)
 _hs_mod.Headship.RATES = _hs_paths[0]
 check("HOUSEHOLD_FORMATION 'headship': a municipality without Census rates is refused", _hs_raised)
 
+# ── SEPARATION_HOME 'relatives' ──────────────────────────────────────────────
+# At or above the target a separating man returns to the household he came from (share 1), which keeps the count
+_sh = _hs_files(0.0, 0.0)
+for _p in (_hs_mod.Headship.RATES, _hs_mod.Headship.HOUSEHOLDS):
+    os.remove(_p)
+_hs_mod.Headship.RATES, _hs_mod.Headship.HOUSEHOLDS = _hs_paths
+_sh.homes = {str(m): {y: (np.array([15]), np.array([1.0])) for y in (2010, 2022)} for m in sim.geo.mun_codes}
+sim.headship, _sh_saved = _sh, sim.headship
+_sh.update()
+_sh_fam = next((f for f in sorted(sim.families.values(), key=lambda f: f.id)
+                if f.house is not None and f.region_id
+                and any(m.gender.lower() == 'female' and m.age >= 21 for m in f.members.values())
+                and any(m.gender.lower() == 'male' and m.age >= 21 for m in f.members.values())), None)
+_sh_origin = next((f for f in sorted(sim.families.values(), key=lambda f: f.id)
+                   if f.house is not None and f is not _sh_fam), None)
+if _sh_fam is not None and _sh_origin is not None:
+    _sh_w = next(m for m in _sh_fam.members.values() if m.gender.lower() == 'female' and m.age >= 21)
+    _sh_m = next(m for m in _sh_fam.members.values() if m.gender.lower() == 'male' and m.age >= 21)
+    for _a in (_sh_w, _sh_m):
+        if _a.partner is not None:
+            _a.partner.partner = None
+    _sh_w.partner, _sh_m.partner = _sh_m, _sh_w
+    _sh_m.origin = _sh_origin.id
+    _sh_fam.savings, _sh_fam.bank_savings = 10.0, 0.0
+    if sim.central.wallet.get(_sh_fam):
+        _sh_fam.savings += sim.central.withdraw(_sh_fam, sim.clock.year, sim.clock.months)
+    _sh_total, _sh_o0 = _sh_fam.savings, _sh_origin.savings
+    _sh_n0, _mp_before = len(sim.families), _mp_gap()
+    _sh_below = _sh.below(_sh_fam.region_id[:7])
+    _pp.separate(sim, _sh_w)
+    check("SEPARATION_HOME 'relatives': at or above the target the man returns to the household he came from with "
+          "half the savings, no household forms",
+          not _sh_below and _sh_m.family is _sh_origin and _sh_w.partner is None and _sh_m.partner is None
+          and len(sim.families) == _sh_n0 and abs(_sh_fam.savings - _sh_total / 2) < 1e-9
+          and abs(_sh_origin.savings - _sh_o0 - _sh_total / 2) < 1e-9
+          and all(_mp_gap()[r] == _mp_before.get(r, 0) for r in _mp_gap()),
+          f"family {_sh_m.family is _sh_origin}, savings {_sh_fam.savings:.3f}, households {len(sim.families) - _sh_n0}")
+    _sh_w.partner, _sh_m.partner = _sh_m, _sh_w
+    _sh_origin.remove_agent(_sh_m)
+    _sh_fam.add_agent(_sh_m)
+    sim.update_pop(_sh_origin.region_id, _sh_fam.region_id)
+    _sh_origin_house, _sh_origin.house = _sh_origin.house, None
+    _sh_no_house = _sh.home(_sh_m, _sh_fam)
+    _sh_origin.house = _sh_origin_house
+    _sh_mun = _sh_fam.region_id[:7]
+    _sh.target[_sh_mun] = _sh.count.get(_sh_mun, 0) + 1
+    _sh_below_home = _sh.home(_sh_m, _sh_fam)
+    _sh_m.origin = None
+    _sh.target[_sh_mun] = 0.0
+    _sh_no_origin = _sh.home(_sh_m, _sh_fam)
+    _sh_w.partner = _sh_m.partner = None
+    check("SEPARATION_HOME 'relatives': no return below the target, to a household without a house, or without a "
+          "household of origin",
+          _sh_no_house is None and _sh_below_home is None and _sh_no_origin is None,
+          f"{_sh_no_house}, {_sh_below_home}, {_sh_no_origin}")
+else:
+    check("SEPARATION_HOME 'relatives' (no couple with a house to test it)", False)
+sim.headship = _sh_saved
+
+# An area without Census shares is refused
+_sh_params = sim.PARAMS.get('SEPARATION_HOME')
+sim.PARAMS['SEPARATION_HOME'] = 'relatives'
+_sh_paths = _hs_mod.Headship.HOMES
+_sh_part = pd.read_csv(_sh_paths, sep=';')
+_sh_acps = set(pd.read_csv('input/ACPs_MUN_CODES.csv', sep=';').ACPs)
+with _sj_tmp.NamedTemporaryFile('w', suffix='.csv', delete=False) as _f:
+    _sh_part[~_sh_part.acp.isin(sim.PARAMS['PROCESSING_ACPS'])].to_csv(_f, sep=';', index=False)
+_hs_mod.Headship.HOMES = _f.name
+try:
+    _hs_mod.Headship(sim)
+    _sh_raised = False
+except ValueError:
+    _sh_raised = True
+os.remove(_hs_mod.Headship.HOMES)
+_hs_mod.Headship.HOMES = _sh_paths
+_sh_ok = _hs_mod.Headship(sim).homes is not None
+sim.PARAMS['SEPARATION_HOME'] = _sh_params
+check("SEPARATION_HOME 'relatives': loads the Census shares, an area without them is refused", _sh_raised and _sh_ok)
+
 # ── summary ──────────────────────────────────────────────────────────────────
 print(f"\n{'─' * 50}")
 print(f"Results: {PASS} PASS  |  {FAIL} FAIL  |  {PASS + FAIL} total")
