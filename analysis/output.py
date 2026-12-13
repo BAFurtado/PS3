@@ -588,6 +588,8 @@ class Output:
             self.save_name += '_couples'
         if self.sim.PARAMS.get('HOUSE_CLASS_VALUES', 'label') == 'census':
             self.save_name += '_classes_census'
+        if self.sim.PARAMS.get('STARTUP_ROUNDING', 'remainder') == 'random':
+            self.save_name += '_rounding_random'
 
     def _write_parquet(self, name, path, data_dict):
         table = pa.table(data_dict)

@@ -154,7 +154,8 @@ class Generator:
         # STARTUP_FIRMS 'census': firms added to municipalities below their Census share, sectors other than Government
         added = dict()
         if self.sim.PARAMS.get('STARTUP_FIRMS', 'rais') == 'census':
-            population = {rid: sum(region_counts(self.sim.pops, rid, self.sim.PARAMS['PERCENTAGE_ACTUAL_POP']).values())
+            population = {rid: sum(region_counts(self.sim.pops, rid, self.sim.PARAMS['PERCENTAGE_ACTUAL_POP'],
+                                                 self.rounding_rng(rid)).values())
                           for rid in regions}
             added = census_firm_quotas(firm_quotas, population, self.sim.geo.processing_acps)
         self.added_deck = self.sector_deck(sum(added.values()), drop=('Government',), every_sector=False)
@@ -253,11 +254,19 @@ class Generator:
 
         return my_agents, my_houses, my_families, my_firms
 
+    def rounding_rng(self, region_id):
+        """STARTUP_ROUNDING 'random': the region's own generator for the rounding of its Census cells, seeded by the run's
+        seed and the region, so the firm quotas and the agents see the same counts. None for 'remainder'"""
+        if self.sim.PARAMS.get('STARTUP_ROUNDING', 'remainder') != 'random':
+            return None
+        rid = int(region_id)
+        return np.random.RandomState([self.sim._seed % 2 ** 32, rid % 2 ** 32, rid // 2 ** 32])
+
     def create_agents(self, region):
         agents = {}
         pops = self.sim.pops
         cols = list(range(101))
-        counts = region_counts(pops, region.id, self.sim.PARAMS["PERCENTAGE_ACTUAL_POP"])
+        counts = region_counts(pops, region.id, self.sim.PARAMS["PERCENTAGE_ACTUAL_POP"], self.rounding_rng(region.id))
         for age in cols:
             for gender in ["male", "female"]:
                 code = region.id

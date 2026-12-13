@@ -2761,6 +2761,7 @@ import numpy as _fm_np
 from world.family_matching import SpouseEducation as _fm_SE
 from world.own_account import level as _fm_level
 from world.population import census_pairs as _fm_pairs
+_fm_partners = [(a, a.partner) for a in sim.agents.values()]
 _fm_se = _fm_SE(sim.geo.processing_acps, _fm_np.random.RandomState(7))
 _fm_ad = [a for a in sim.agents.values() if a.age >= 25][:400]
 _fm_by = defaultdict(list)
@@ -2781,6 +2782,8 @@ _fm_pr = _fm_pairs(sim, list(_fm_ad[:60]))
 _fm_flat = [id(x) for p in _fm_pr for x in p]
 _fm_ok_pairs = len(_fm_pr) == 30 and len(set(_fm_flat)) == 60 and set(_fm_flat) <= set(map(id, _fm_ad[:60]))
 _fm_gen.spouses = _fm_old_sp
+for _a, _p in _fm_partners:
+    _a.partner = _p
 check("Partner matching: drawn level taken, nearest when absent; start keeps adults and heads; marriages "
       "pair disjoint candidates", _fm_ok_pick and _fm_ok_start and _fm_ok_pairs,
       f"pick {_fm_ok_pick} start {_fm_ok_start} pairs {_fm_ok_pairs}")
@@ -3239,6 +3242,7 @@ _un_adults = sorted((a for a in sim.agents.values() if a.age > 21), key=lambda a
 _un_fams = list(sim.families.values())[:len(_un_adults) // 2]
 _un_mode = sim.PARAMS['MARRIAGE']
 sim.PARAMS['MARRIAGE'] = 'census'
+_un_partners = [(a, a.partner) for a in sim.agents.values()]
 for a in _un_adults:
     a.partner = None
 _un_order = sim.generator.match_partners(list(_un_adults), _un_fams)
@@ -3250,8 +3254,8 @@ check("Unions: start couples of the other sex, near in age, at the Census couple
       all(h.partner.partner is h and h.gender.lower() != h.partner.gender.lower() for h in _un_linked)
       and abs(_un_share - sim.generator.couple_share) < 0.1 and _un_gap <= 3,
       f"share {_un_share:.2f} vs {sim.generator.couple_share:.2f}, median age gap {_un_gap}")
-for a in _un_adults:
-    a.partner = None
+for a, p in _un_partners:
+    a.partner = p
 
 # MARRIAGE 'census': a separating man leaves with half the savings; the woman keeps the children and the house
 _un_fam = next((f for f in sim.families.values() if f.house is not None
@@ -3896,6 +3900,64 @@ _hs_mod.Headship.HOMES = _sh_paths
 _sh_ok = _hs_mod.Headship(sim).homes is not None
 sim.PARAMS['SEPARATION_HOME'] = _sh_params
 check("SEPARATION_HOME 'relatives': loads the Census shares, an area without them is refused", _sh_raised and _sh_ok)
+
+# ── AGE_GROUP_LOOKUP ─────────────────────────────────────────────────────────
+# Rows are five-year groups named by their first age: 'lower' gives ages 31 and 34 the 30 row and 61, 64 the 60 row,
+# 'next' gives them the 35 and 65 rows
+_ag_women = [a for a in sim.agents.values() if a.gender.lower() == 'female' and 20 <= a.age < 40][:3]
+_ag_men = [a for a in sim.agents.values() if a.gender.lower() == 'male' and 50 <= a.age < 70][:2]
+_ag_fert = {k: {'2010': k / 1000} for k in range(10, 55, 5)}
+_ag_mort = {k: {'2010': 1.0 if k == 60 else 0.0} for k in [0, 1] + list(range(5, 95, 5))}
+_ag_die, _ag_preg = _dm.die, _dm.pregnant
+_ag_lookup = sim.PARAMS.get('AGE_GROUP_LOOKUP')
+_ag_out = {}
+for _ag in ('lower', 'next'):
+    sim.PARAMS['AGE_GROUP_LOOKUP'] = _ag
+    _ag_dead, _ag_p = [], {}
+    _dm.die = lambda s, a: _ag_dead.append(a.age)
+    _dm.pregnant = lambda s, a, p: _ag_p.__setitem__(a.age, p)
+    _ag_keep = [(a, a.age, a.qualification, a.p_marriage) for a in _ag_women + _ag_men]
+    _ag_bd = {30: [_ag_women[0]], 33: [_ag_women[1]], 34: [_ag_women[2]], 60: [_ag_men[0]], 63: [_ag_men[1]]}
+    for _k, _v in _ag_bd.items():
+        _v[0].age = _k
+    _dm.check_demographics(sim, _ag_bd, 2010, _ag_mort, _ag_mort, _ag_fert)
+    for _a, _age, _q, _pm in _ag_keep:
+        _a.age, _a.qualification, _a.p_marriage = _age, _q, _pm
+    _ag_out[_ag] = (sorted(_ag_dead), {k: round(v, 3) for k, v in sorted(_ag_p.items())})
+_dm.die, _dm.pregnant = _ag_die, _ag_preg
+sim.PARAMS['AGE_GROUP_LOOKUP'] = _ag_lookup
+check("AGE_GROUP_LOOKUP: 'lower' takes the age's own five-year group, 'next' the group above",
+      _ag_out['lower'] == ([61, 64], {31: 0.03, 34: 0.03, 35: 0.035})
+      and _ag_out['next'] == ([], {31: 0.035, 34: 0.035, 35: 0.035}), f"{_ag_out}")
+
+# ── STARTUP_ROUNDING 'random' ────────────────────────────────────────────────
+# Each cell rounded down or up, the region's total kept, and over many draws each cell near its exact value; the same
+# run seed and region give the same counts
+_sr_r = max(sim.regions, key=lambda r: sim.reg_pops.get(r, 0))
+_sr_draws = [_pp.region_counts(sim.pops, _sr_r, _pr_pct, np.random.RandomState(i)) for i in range(2000)]
+_sr_exact = {}
+for _sr_g in ('male', 'female'):
+    _sr_m = sim.pops[_sr_g][sim.pops[_sr_g]['code'] == str(_sr_r)]
+    if _sr_m.empty:
+        _sr_m = sim.pops[_sr_g][sim.pops[_sr_g]['code'] == str(_sr_r)[:7]]
+    for _sr_a in range(101):
+        _sr_col = _sr_a if _sr_a in _sr_m.columns else str(_sr_a)
+        _sr_exact[(_sr_g, _sr_a)] = float(_sr_m[_sr_col].iloc[0]) * _pr_pct
+_sr_old = sum(_sr_exact[(g, a)] for g in ('male', 'female') for a in range(75, 101))
+_sr_mean_old = np.mean([sum(d[(g, a)] for g in ('male', 'female') for a in range(75, 101)) for d in _sr_draws])
+_sr_params = sim.PARAMS.get('STARTUP_ROUNDING')
+sim.PARAMS['STARTUP_ROUNDING'] = 'random'
+_sr_same = (_pp.region_counts(sim.pops, _sr_r, _pr_pct, sim.generator.rounding_rng(_sr_r))
+            == _pp.region_counts(sim.pops, _sr_r, _pr_pct, sim.generator.rounding_rng(_sr_r)))
+sim.PARAMS['STARTUP_ROUNDING'] = 'remainder'
+_sr_none = sim.generator.rounding_rng(_sr_r) is None
+sim.PARAMS['STARTUP_ROUNDING'] = _sr_params
+check("STARTUP_ROUNDING 'random': each cell rounded down or up, the total kept, the 75+ cells near their exact sum "
+      "over 2,000 draws, the same seed and region give the same counts, 'remainder' draws nothing",
+      all(sum(d.values()) == round(sum(_sr_exact.values()))
+          and all(int(v) <= d[k] <= int(v) + 1 for k, v in _sr_exact.items()) for d in _sr_draws)
+      and abs(_sr_mean_old - _sr_old) < 0.05 * max(_sr_old, 1) and _sr_same and _sr_none,
+      f"{_sr_r}: 75+ exact {_sr_old:.2f}, mean drawn {_sr_mean_old:.2f}, same {_sr_same}, none {_sr_none}")
 
 # ── summary ──────────────────────────────────────────────────────────────────
 print(f"\n{'─' * 50}")

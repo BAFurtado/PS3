@@ -28,9 +28,10 @@ def pop_age_data(pop, code, age, percent_pop):
     return rounded
 
 
-def region_counts(pops, code, percent_pop):
-    """Agents per (gender, age) in a region, its total rounded once and the cells filled
-    by largest remainder, so no cell is lost to rounding."""
+def region_counts(pops, code, percent_pop, rng=None):
+    """Agents per (gender, age) in a region, its total rounded once. Each cell gets its exact value rounded down, and the
+    agents left go to the cells with the largest remainders or, with `rng` (STARTUP_ROUNDING 'random'), to cells drawn
+    by systematic sampling with probability equal to their remainder, so each cell keeps its exact value in expectation"""
     exact = {}
     for gender in ('male', 'female'):
         match = pops[gender][pops[gender]['code'] == str(code)]
@@ -41,8 +42,17 @@ def region_counts(pops, code, percent_pop):
             exact[(gender, age)] = float(match[col].iloc[0]) * percent_pop if not match.empty else 0.0
     counts = {k: int(np.floor(v)) for k, v in exact.items()}
     left = int(round(sum(exact.values()))) - sum(counts.values())
-    for k in sorted(exact, key=lambda k: exact[k] - counts[k], reverse=True)[:max(left, 0)]:
-        counts[k] += 1
+    if rng is None:
+        for k in sorted(exact, key=lambda k: exact[k] - counts[k], reverse=True)[:max(left, 0)]:
+            counts[k] += 1
+        return counts
+    keys = list(exact)
+    rem = np.array([exact[k] - counts[k] for k in keys])
+    if left > 0 and rem.sum() > 0:
+        cum = np.cumsum(np.minimum(rem * left / rem.sum(), 1.0))
+        for i in np.searchsorted(cum, rng.rand() + np.arange(left), side='right'):
+            if i < len(keys):
+                counts[keys[i]] += 1
     return counts
 
 

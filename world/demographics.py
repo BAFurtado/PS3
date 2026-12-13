@@ -14,11 +14,16 @@ def check_demographics(sim, birthdays, year, mortality_men, mortality_women, fer
     random_numbers = sim.seed_np.random(size=total_agents)
     r_idx = 0
     male = 'male'
+    lower = sim.PARAMS.get('AGE_GROUP_LOOKUP', 'next') == 'lower'
     for age, agents in birthdays.items():
         age = age + 1
-        # Always compute rounded_age so fertility fallback can use it even when
-        # the direct mortality lookup succeeds (avoids NameError in fertility block).
-        rounded_age = ((age + 4) // 5) * 5
+        # Rows of the fertility and mortality tables are five-year groups named by their first age (mortality also 0
+        # and 1 to 4, 90+). AGE_GROUP_LOOKUP 'next': an age without its own row takes the next group up. 'lower': it
+        # takes its own group
+        if lower:
+            rounded_age = 1 if 1 <= age < 5 else min(age // 5 * 5, 90)
+        else:
+            rounded_age = ((age + 4) // 5) * 5
         try:
             prob_mort_m = mortality_men[age][str(year)]
             prob_mort_f = mortality_women[age][str(year)]

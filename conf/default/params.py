@@ -603,6 +603,13 @@ MARRIAGE_CHECK_PROBABILITY = 0.03
 # the household's savings, and adults not in a union form one at the Census 2010 rate of their sex and age
 # (input/union_rates_2010.csv); a new household buys a house if it can afford one, else rents.
 MARRIAGE = 'census'
+# Fertility and mortality by age (input/Demografia, rows are five-year groups named by their first age): 'next', an age
+# without its own row takes the rate of the next group up. 'lower', it takes the rate of its own group
+AGE_GROUP_LOOKUP = 'lower'
+# Rounding of each region's Census cells (sex x single age) to agents at start-up: 'remainder', the agents left after
+# rounding down go to the cells with the largest remainders. 'random', they go to cells drawn with probability equal to
+# their remainder (seeded by the run's seed and the region), so small cells such as the oldest ages keep their share
+STARTUP_ROUNDING = 'random'
 # 'market': a new household from a union or a separation tries a purchase only when it has savings, at market credit
 # terms, and partners leaving for a union bring no savings. 'credit': it is given the credit terms of that month's
 # housing market by income (FGTS, SBPE, market), tries a purchase whatever its savings, each partner leaving for a
