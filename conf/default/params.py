@@ -557,6 +557,16 @@ LOT_COST = 0.15
 # region index over all houses, land is the house's value less (1 - LOT_COST) of the reference value, at least zero,
 # so the builder's margin is the same in every region valued above the reference.
 LAND_RULE = 'share'
+# Self-built housing (world/selfbuild.py, needs HOUSE_CLASS_VALUES 'census'). True: a new household that finds no
+# house to buy or rent buys a plot in its municipality (LOT_COST of a finished class-2 house) and moves into a class-.5
+# house; it pays the materials of the finished house each month up to the house's rent, and the house becomes class 2
+# when they are paid (materials: the low standard cost per m² times the Sinapi materials share, input/sinapi_materials.csv)
+SELF_BUILT = False
+# Household formation (MARRIAGE 'census'): 'unions', a couple who both live with other adults always forms a household
+# of its own. 'headship': each municipality has a target number of households, the Census headship rates of its zone by
+# sex and age group times its persons (input/headship_rates.csv, 2010 to 2022). A couple forms its own only below the
+# target, and below it a twelfth of the shortfall leaves home each month (world/headship.py)
+HOUSEHOLD_FORMATION = 'unions'
 # Initial percentage of vacant houses
 HOUSE_VACANCY = 0.1
 # MAX_NUMBER OF HOUSES IN STOCK

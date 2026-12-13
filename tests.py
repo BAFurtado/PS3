@@ -3638,6 +3638,178 @@ check("SECTOR_DECK 'municipality': decks keep each municipality's firm count and
       and _sd_c['2222222'].get('Manufacturing', 0) >= 2 and _sd_c['1111111'].get('Trade', 0) >= 5,
       f"decks {_sd_c}")
 
+# ── SELF_BUILT ───────────────────────────────────────────────────────────────
+from world.selfbuild import SelfBuild  # noqa: E402
+from agents.house import House as _SbHouse  # noqa: E402
+if _SbHouse.steps and _SbHouse.build_mix is not None:
+    _sb = SelfBuild(sim)
+    _sb_mun = next(m for m in _sb.regions if m in _SbHouse.rooms)
+    _sb_f = list(sim.generator.create_families(1).values())[0]
+    _sb_f.savings = 0.0
+    _sb_n = len(sim.houses)
+    _sb_poor = _sb.start(_sb_f, _sb_mun)
+    check("SELF_BUILT: a household whose savings do not cover the plot builds nothing",
+          not _sb_poor and _sb_f.house is None and len(sim.houses) == _sb_n and not _sb.works)
+    _sb_f.savings = 1e6
+    _sb_ok = _sb.start(_sb_f, _sb_mun)
+    _sb_h = _sb_f.house
+    _sb_w = _sb.works.get(_sb_h.id) if _sb_h is not None else None
+    check("SELF_BUILT: the household pays the plot and moves into its class-.5 house in the municipality, owing "
+          "the materials of a class-2 house at least as large",
+          _sb_ok and _sb_h is not None and _sb_h.quality == .5 and _sb_h.region_id[:7] == _sb_mun
+          and _sb_h.owner_id == _sb_f.id and _sb_h in _sb_f.owned_houses and sim.houses.get(_sb_h.id) is _sb_h
+          and _sb_f.savings < 1e6 and _sb_w is not None and _sb_w[1] > 0 and _sb_w[2] >= _sb_h.size,
+          f"ok {_sb_ok} house {_sb_h} works {_sb_w}")
+    sim.families[_sb_f.id] = _sb_f
+    _sb.reserve()
+    _sb_rent = _sb_h.price * sim.PARAMS['RENTAL_YIELD'] / 12
+    check("SELF_BUILT: the month's payment set aside is the materials owed up to the house's rent",
+          abs(_sb_f.works_due - min(_sb_w[1], _sb_rent)) < 1e-12, f"{_sb_f.works_due} vs {_sb_rent}")
+    _sb_w[1] = _sb_f.works_due = 0.5 * _sb_rent
+    _sb_s, _sb_owed = _sb_f.savings, _sb_w[1]
+    _sb.pay()
+    _sb_paid = _sb_s - _sb_f.savings
+    _sb_done = _sb_h.id not in _sb.works
+    check("SELF_BUILT: what the household spends on materials comes off the debt, and a paid-up house becomes "
+          "class 2 at its finished size",
+          _sb_paid >= 0 and _sb_f.works_due == 0.0
+          and (_sb_done and _sb_h.quality == 2 and _sb_h.size == _sb_w[2] and abs(_sb_paid - _sb_owed) < 1e-9
+               or not _sb_done and abs(_sb.works[_sb_h.id][1] - (_sb_owed - _sb_paid)) < 1e-9),
+          f"paid {_sb_paid} owed {_sb_owed} done {_sb_done}")
+    _sb_g = list(sim.generator.create_families(1).values())[0]
+    _sb_g.savings = 1e6
+    _sb.start(_sb_g, _sb_mun)
+    sim.families[_sb_g.id] = _sb_g
+    _sb_g.house.owner_id = -1
+    _sb.reserve()
+    check("SELF_BUILT: works stop when the house changes owner",
+          _sb_g.house.id not in _sb.works and _sb_g.works_due == 0.0)
+    for _sb_x in (_sb_f, _sb_g):
+        if _sb_x.house is not None:
+            sim.houses.pop(_sb_x.house.id, None)
+        sim.families.pop(_sb_x.id, None)
+    _sb_mix, _SbHouse.build_mix = _SbHouse.build_mix, None
+    try:
+        SelfBuild(sim)
+        _sb_raised = False
+    except ValueError:
+        _sb_raised = True
+    _SbHouse.build_mix = _sb_mix
+    check("SELF_BUILT needs HOUSE_CLASS_VALUES 'census'", _sb_raised)
+
+# ── HOUSEHOLD_FORMATION 'headship' ──────────────────────────────────────────
+import math  # noqa: E402
+import world.headship as _hs_mod  # noqa: E402
+from types import SimpleNamespace as _HsNS  # noqa: E402
+
+
+def _hs_files(r10, r22, son=0.5):
+    """Temporary Census files for the test area: every cell at rate r10 in 2010 and r22 in 2022"""
+    rows = ['mun;year;sex;age;rate'] + ['%s;%d;%s;%d;%s' % (m, y, x, g, r10 if y == 2010 else r22)
+                                        for m in sim.geo.mun_codes for y in (2010, 2022)
+                                        for x in ('male', 'female') for g in range(0, 80, 5)]
+    hh = ['mun;year;persons_per_household;son_in_law_share'] + ['%s;%d;%s;%s' % (m, y, 4 if y == 2010 else 3, son)
+                                                                 for m in sim.geo.mun_codes for y in (2010, 2022)]
+    names = []
+    for text in (rows, hh):
+        with _sj_tmp.NamedTemporaryFile('w', suffix='.csv', delete=False) as f:
+            f.write('\n'.join(text) + '\n')
+        names.append(f.name)
+    _hs_mod.Headship.RATES, _hs_mod.Headship.HOUSEHOLDS = names
+    return _hs_mod.Headship(sim)
+
+
+_hs_paths = _hs_mod.Headship.RATES, _hs_mod.Headship.HOUSEHOLDS
+_hs = _hs_files(0.2, 0.8)
+_hs_w = _hs.weight()
+_hs.update()
+_hs_pers = defaultdict(int)
+_hs_fams = defaultdict(int)
+for _f in sim.families.values():
+    if _f.region_id is not None:
+        _hs_fams[_f.region_id[:7]] += 1
+        _hs_pers[_f.region_id[:7]] += len(_f.members)
+_hs_r = 0.2 + 0.6 * _hs_w
+check("HOUSEHOLD_FORMATION 'headship': the target is the rates times persons, interpolated between 2010 and 2022, "
+      "the count is the households of the municipality",
+      0 < _hs_w < 1 and all(abs(_hs.target[m] - _hs_r * _hs_pers[m]) < 1e-6 for m in _hs_pers)
+      and _hs.count == dict(_hs_fams) and abs(_hs.persons_per_household(str(sim.geo.mun_codes[0])) - (4 - _hs_w)) < 1e-9,
+      f"weight {_hs_w}, target {_hs.target}, persons {dict(_hs_pers)}")
+
+# Who may leave: the oldest adult and their partner stay, a couple leaves together, children never
+_hs_fam = _HsNS(members={})
+_hs_mk = lambda i, age: _HsNS(id=i, age=age, partner=None, family=_hs_fam)  # noqa: E731
+_hs_gm, _hs_d, _hs_dp, _hs_s, _hs_c = _hs_mk(1, 70), _hs_mk(2, 40), _hs_mk(3, 42), _hs_mk(4, 22), _hs_mk(5, 10)
+_hs_d.partner, _hs_dp.partner = _hs_dp, _hs_d
+_hs_fam.members = {a.id: a for a in (_hs_gm, _hs_d, _hs_dp, _hs_s, _hs_c)}
+_hs_u = sorted(tuple(sorted(m.id for m in u)) for u in _hs.units(_hs_fam))
+_hs_gm.partner, _hs_s.partner = _hs_s, _hs_gm
+_hs_u2 = sorted(tuple(sorted(m.id for m in u)) for u in _hs.units(_hs_fam))
+check("HOUSEHOLD_FORMATION 'headship': the oldest adult and their partner stay, a couple leaves together, adults "
+      "under 21 stay",
+      _hs_u == [(2, 3), (4,)] and _hs_u2 == [(2, 3)], f"{_hs_u} {_hs_u2}")
+
+# Below the target a twelfth of the shortfall leaves home, each unit settled in a house of its own
+_hs = _hs_files(1.0, 1.0)
+_hs.update()
+_hs_n0 = len(sim.families)
+_hs_short = {m: _hs.target[m] - _hs.count[m] for m in _hs.target}
+_hs_pop0 = dict(sim.mun_pops)
+_hs.leave_home()
+_hs_added = len(sim.families) - _hs_n0
+_hs_cap = sum(math.ceil(v / 12) for v in _hs_short.values() if v > 0)
+check("HOUSEHOLD_FORMATION 'headship': below the target at most a twelfth of the shortfall leaves home, each new "
+      "household in a house, the count follows, population kept",
+      0 < _hs_added <= _hs_cap and all(f.house is not None for f in sim.families.values() if f.region_id)
+      and sum(_hs.count.values()) == sum(_hs_fams.values()) + _hs_added
+      and sum(sim.mun_pops.values()) == sum(_hs_pop0.values()),
+      f"added {_hs_added}, cap {_hs_cap}")
+
+# A unit that finds no house stays where it was
+_hs.update()
+_hs_settle, _hs_mod.settle = _hs_mod.settle, lambda *a, **k: False
+_hs_sizes = {f.id: len(f.members) for f in sim.families.values()}
+_hs.leave_home()
+_hs_mod.settle = _hs_settle
+check("HOUSEHOLD_FORMATION 'headship': a unit that finds no house stays in its household",
+      {f.id: len(f.members) for f in sim.families.values()} == _hs_sizes)
+
+# At or above the target a couple who both live with other adults moves into the woman's household (son-in-law
+# share 1) and no household forms
+_hs = _hs_files(0.0, 0.0, son=1.0)
+sim.headship, _hs_saved = _hs, sim.headship
+_hs.update()
+_hs_pair = None
+for _w in sim.agents.values():
+    if _w.gender.lower() != 'female' or _w.partner is not None or _w.age < 21 or not _pp.lives_with_adults(_w):
+        continue
+    for _m in sim.agents.values():
+        if (_m.gender.lower() == 'male' and _m.partner is None and _m.age >= 21 and _m.family is not _w.family
+                and _pp.lives_with_adults(_m)):
+            _hs_pair = (_w, _m)
+            break
+    if _hs_pair:
+        break
+if _hs_pair:
+    _hs_n0 = len(sim.families)
+    _w, _m = _hs_pair
+    _pp.unite(sim, _w, _m)
+    check("HOUSEHOLD_FORMATION 'headship': above the target a couple moves into the woman's household",
+          len(sim.families) == _hs_n0 and _m.family is _w.family and _w.partner is _m)
+else:
+    check("HOUSEHOLD_FORMATION 'headship': no single woman and man living with other adults to test the gate", False)
+sim.headship = _hs_saved
+
+for _p in (_hs_mod.Headship.RATES, _hs_mod.Headship.HOUSEHOLDS):
+    os.remove(_p)
+_hs_mod.Headship.RATES, _hs_mod.Headship.HOUSEHOLDS = _hs_paths
+try:
+    _hs_mod.Headship(sim)
+    _hs_raised = False
+except ValueError:
+    _hs_raised = True
+check("HOUSEHOLD_FORMATION 'headship': an area without Census rates is refused", _hs_raised)
+
 # ── summary ──────────────────────────────────────────────────────────────────
 print(f"\n{'─' * 50}")
 print(f"Results: {PASS} PASS  |  {FAIL} FAIL  |  {PASS + FAIL} total")

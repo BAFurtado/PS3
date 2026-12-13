@@ -298,22 +298,32 @@ class RegionalMarket:
         """The ACP's investment fund is spent over products with the national FBCF composition (final_demand FBCF), the
         import share of each product bought outside, the rest from the cheapest of a sample of local firms with stock;
         tradables no local firm served are imported. What finds no stock stays in the fund."""
-        from agents.firm import import_price
         sim = self.sim
         self.monthly_investment = 0.0
         self.monthly_inv_intended = defaultdict(float)
         money = sim.investment_fund
         if money <= 0:
             return
-        params = sim.PARAMS
         shares = self.final_demand['FBCF']
         shares = shares[shares > 0] / shares.sum()
+        left = self.buy_final(money, shares, self.monthly_inv_intended)
+        sim.investment_fund = left
+        self.monthly_investment = money - left
+
+    def buy_final(self, money, shares, intended=None):
+        """Spends money over products at `shares` ({sector: share}): the investment import share of each product
+        bought outside, the rest from the cheapest of a sample of local firms with stock; tradables no local firm
+        served are imported. Returns the money that found no stock. intended: {sector: money} it adds to"""
+        from agents.firm import import_price
+        sim = self.sim
+        params = sim.PARAMS
         shortage_sectors = params['TRADABLE_SECTORS']
         freight = import_price(params)
         left = 0.0
         for sector, share in shares.items():
             money_this_sector = money * share
-            self.monthly_inv_intended[sector] += money_this_sector
+            if intended is not None:
+                intended[sector] += money_this_sector
             imported = money_this_sector * self.government_import_share.get(sector, 0.0)
             if imported > 0:
                 sim.external.intermediate_consumption(imported, freight)
@@ -335,8 +345,7 @@ class RegionalMarket:
                 sim.external.intermediate_consumption(change, freight)
                 change = 0.0
             left += change
-        sim.investment_fund = left
-        self.monthly_investment = money - left
+        return left
 
     def exports(self):
         pass

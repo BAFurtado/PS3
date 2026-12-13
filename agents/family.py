@@ -33,6 +33,8 @@ class Family:
 
     # Month (year x 12 + month) the family last paid down a housing loan with FGTS balances
     fgts_amortized = None
+    # SELF_BUILT: this month's materials payment for a self-built house (world/selfbuild.py)
+    works_due = 0.0
 
     def __init__(self, _id,
                  balance=0,
@@ -291,6 +293,8 @@ class Family:
         # 3. Total spending equals permanent income.
         # 4. Total spending equals rent (if it is the case), loans, consumption.
         rent, loan, consumption = 0, 0, 0
+        # SELF_BUILT: the materials payment of a self-built house, set aside like rent (world/selfbuild.py)
+        works = self.works_due
         if self.is_renting and not self.rent_voucher:
             rent = self.house.rent_data[0]
         if self.have_loan:
@@ -302,8 +306,8 @@ class Family:
                 loan = min(self.have_loan[0].payment)
 
         propensity = params.get('CONSUMPTION_PROPENSITY', 1.0)
-        target = max(0, permanent_income - rent - loan) * propensity
-        needed = target + rent + loan
+        target = max(0, permanent_income - rent - loan - works) * propensity
+        needed = target + rent + loan + works
 
         start = params['STARTING_DAY']
         if (year - start.year) * 12 + month - start.month >= params['WEALTH_NORM_BURN_IN']:
@@ -311,13 +315,13 @@ class Family:
             wealth = money + self.savings + central.sum_deposits(self)
             gap = wealth - params['WEALTH_TARGET_MONTHS'] * max(0.0, permanent_income)
             target = max(0.0, target + params['WEALTH_ADJUSTMENT'] * gap)
-            needed = target + rent + loan
+            needed = target + rent + loan + works
 
         # TRANSPORT_MONEY 'fare': the members' fares paid are part of the consumption target
         fares = self.fares_paid() if params.get('TRANSPORT_MONEY', 'distance') == 'fare' else 0.0
         if fares > 0:
             target = max(0.0, target - fares)
-            needed = target + rent + loan
+            needed = target + rent + loan + works
 
         # Wages and the savings kept at home first; bank deposits only if they fall short
         money += self.savings
@@ -327,7 +331,7 @@ class Family:
         # Rent and the loan instalment come first, and stay in savings: collect_rent and collect_loan_payments take
         # them from there. They used to be subtracted here as well, so they were paid twice (#35), and a family with
         # no bank deposits that fell short consumed nothing (#36)
-        consumption = min(target, max(0, money - rent - loan))
+        consumption = min(target, max(0, money - rent - loan - works))
         self.savings = money - consumption
         return consumption
 

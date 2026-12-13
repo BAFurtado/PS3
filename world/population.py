@@ -174,8 +174,11 @@ def immigration(sim):
             else:
                 # Follow exogenous number of people
                 new_agents = sim.generator.create_random_agents(n_migrants)
-                new_families = max(1, int(n_migrants /
-                                          sim.geo.avg_num_people[int(mun_code)][str(sim.geo.year)]))
+                if sim.headship is not None:
+                    size = sim.headship.persons_per_household(mun_code)
+                else:
+                    size = sim.geo.avg_num_people[int(mun_code)][str(sim.geo.year)]
+                new_families = max(1, int(n_migrants / size))
                 new_families = sim.generator.create_families(new_families)
             # Assign agents to families
             if new_agents:
@@ -208,7 +211,7 @@ def immigration(sim):
                     f.savings = brought[f.id] = sum(m.money for m in f.members.values())
                     for m in f.members.values():
                         m.money = 0
-                    if not settle(sim, f, for_sale=for_sale, to_rent=vacant):
+                    if not settle(sim, f, for_sale=for_sale, to_rent=vacant, mun=mun_code):
                         for m in f.members.values():
                             m.money = f.savings / len(f.members)
                         f.savings = 0
@@ -403,8 +406,9 @@ def household_income(family):
     family.start_permanent_income()
 
 
-def settle(sim, family, for_sale=None, to_rent=None):
-    """A new household buys a vacant house for sale it can afford, else rents; False when it finds neither.
+def settle(sim, family, for_sale=None, to_rent=None, mun=None):
+    """A new household buys a vacant house for sale it can afford, else rents, else (SELF_BUILT, `mun` given) builds
+    its own in municipality `mun` (world/selfbuild.py); False when it finds none.
     for_sale and to_rent default to the metro's vacant houses for sale and family-owned vacant houses.
     HOUSEHOLD_ACCESS 'market': it tries a purchase only with savings, at market credit terms. 'credit': it tries one
     at the credit terms of the month's housing market for its income (market terms before the first housing market)"""
@@ -421,6 +425,8 @@ def settle(sim, family, for_sale=None, to_rent=None):
         sim.housing.negotiating(family, for_sale, sim, sim.stats.vacancy_rate)
     if family.house is None:
         sim.housing.rental.rental_market([family], sim, to_rent=to_rent)
+    if family.house is None and mun is not None and sim.self_build is not None:
+        sim.self_build.start(family, mun)
     return family.house is not None
 
 
@@ -445,7 +451,7 @@ def separate(sim, woman):
     new.savings = savings / 2
     old.savings += savings - new.savings
     household_income(new)
-    if not settle(sim, new):
+    if not settle(sim, new, mun=old.region_id and old.region_id[:7]):
         old.savings += new.savings
         new.savings = 0
         new.remove_agent(man)
@@ -456,6 +462,8 @@ def separate(sim, woman):
     old.relatives.add(new.id)
     woman.partner = man.partner = None
     sim.update_pop(old.region_id, new.region_id)
+    if sim.headship is not None:
+        sim.headship.formed(new)
 
 
 def lives_with_adults(agent):
@@ -466,10 +474,19 @@ def lives_with_adults(agent):
 def unite(sim, woman, man):
     """The couple forms a household of its own when both live with other adults, else the one who does moves in with
     the other, else the man's household moves in with the woman's. Undone when a new household finds no house.
+    HOUSEHOLD_FORMATION 'headship': a couple who both live with other adults forms a household of its own only while
+    the woman's municipality is below its target (world/headship.py), else one partner moves in with the other.
     HOUSEHOLD_ACCESS 'credit': each partner forming a new household brings a per-person share of the savings of the
     household left"""
     w_out = lives_with_adults(woman)
     m_out = lives_with_adults(man)
+    if w_out and m_out and sim.headship is not None:
+        mun = woman.family.region_id and woman.family.region_id[:7]
+        if mun is not None and not sim.headship.below(mun):
+            if sim.headship.woman_hosts(mun):
+                w_out = False
+            else:
+                m_out = False
     if w_out and m_out:
         old_w, old_m = woman.family, man.family
         new = list(sim.generator.create_families(1).values())[0]
@@ -482,7 +499,7 @@ def unite(sim, woman, man):
         new.add_agent(woman)
         new.add_agent(man)
         household_income(new)
-        if not settle(sim, new):
+        if not settle(sim, new, mun=old_w.region_id and old_w.region_id[:7]):
             new.savings = 0
             new.remove_agent(woman)
             new.remove_agent(man)
@@ -496,6 +513,8 @@ def unite(sim, woman, man):
         new.relatives.update((old_w.id, old_m.id))
         sim.update_pop(old_w.region_id, new.region_id)
         sim.update_pop(old_m.region_id, new.region_id)
+        if sim.headship is not None:
+            sim.headship.formed(new)
     elif m_out:
         old_region_id = man.family.region_id
         man.family.remove_agent(man)
@@ -513,12 +532,15 @@ def unite(sim, woman, man):
 
 def unions(sim):
     """Separations, then unions among the adults not in one, women paired with men by the Census couples' education,
-    the nearest in age"""
+    the nearest in age. HOUSEHOLD_FORMATION 'headship': the month's targets first, departures from home last
+    (world/headship.py)"""
     from world.family_matching import SpouseEducation
     from world.own_account import level
     if sim.union_rates is None:
         sim.union_rates = UnionRates()
     rates = sim.union_rates
+    if sim.headship is not None:
+        sim.headship.update()
     women = [a for a in sim.agents.values() if a.gender.lower() == 'female']
     for woman in women:
         if woman.partner is not None and sim.seed_np.rand() < rates.p(woman, 'separation'):
@@ -543,3 +565,5 @@ def unions(sim):
             break
         if man.family is not woman.family:
             unite(sim, woman, man)
+    if sim.headship is not None:
+        sim.headship.leave_home()

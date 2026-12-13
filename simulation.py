@@ -29,6 +29,8 @@ from world.social_transfers import SocialTransfers
 from world.own_account import OwnAccountPools, posting_education
 from world.fgts import FgtsAccounts
 from world.house_values import HouseValues, class_tables
+from world.selfbuild import SelfBuild
+from world.headship import Headship
 from markets.goods import RegionalMarket, External
 from markets.labor import car_wage_deciles, job_search, labour_flows
 from world.cars import CarOwnership
@@ -99,6 +101,10 @@ class Simulation:
         self.money_initial = 0.0
         # FGTS_ACCOUNT: workers' FGTS accounts (world/fgts.py), set at initialisation
         self.fgts = None
+        # SELF_BUILT: self-built housing (world/selfbuild.py), set at initialisation
+        self.self_build = None
+        # HOUSEHOLD_FORMATION 'headship': household targets from Census headship rates (world/headship.py)
+        self.headship = None
         # The ACP's Census income per person aged 10+ at the start, in model money
         self.income_per_person = 0.0
         # Firms' cash above the buffers paid out this month
@@ -396,6 +402,11 @@ class Simulation:
         self.salary_factor = Firm.salary_share / (1 - self.PARAMS['TAX_LABOR']) if 'SALARY_SHARE' in self.PARAMS else 1.0
         self.fgts = FgtsAccounts(self) if self.PARAMS.get('FGTS_ACCOUNT', False) else None
         Firm.fgts = self.fgts
+        self.self_build = SelfBuild(self) if self.PARAMS.get('SELF_BUILT', False) else None
+        if self.PARAMS.get('HOUSEHOLD_FORMATION', 'unions') == 'headship':
+            if self.PARAMS['MARRIAGE'] != 'census':
+                raise ValueError("HOUSEHOLD_FORMATION 'headship' needs MARRIAGE 'census'")
+            self.headship = Headship(self)
         if self.PARAMS.get('POSTING_EDUCATION', 'off') == 'census':
             self.posting_education = posting_education(self.mun_to_regions)
         for key in ('HIRING_SAMPLE', 'HIRING_SAMPLE_STARTUP'):
@@ -695,7 +706,11 @@ class Simulation:
             family.update_permanent_income(self.central, self.central.interest)
         # Equalize money within family members
         # Tax consumption when doing sales are realized
+        if self.self_build is not None:
+            self.self_build.reserve()
         self.regional_market.consume()
+        if self.self_build is not None:
+            self.self_build.pay()
         # Government firms consumption
         self.regional_market.government_consumption()
         # Investment demand from last month's payout
