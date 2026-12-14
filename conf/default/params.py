@@ -198,7 +198,13 @@ GOV_PAY_BASE_MONTHS = 12
 PUBLIC_TAXES_OUT = False
 # Education of a vacancy. 'off': none. 'census': each vacancy draws its level from the Census 2010 employees of its
 # sector in the run's municipalities and is filled from applicants of that level; it stays open if none applies.
+# 'municipality': as 'census', the level from the Census 2010 employees of its sector working in the firm's
+# municipality (input/posting_education_2010.csv), the run's sector mix by place of work where that cell has under
+# 30 sample persons.
 POSTING_EDUCATION = 'off'
+# With POSTING_EDUCATION 'census': True, a vacancy with no applicant of its level samples, after the first pass, the
+# seekers of any level still unmatched, with the HIRING_SAMPLE weights. False: it stays open.
+POSTING_EDUCATION_FALLBACK = False
 # 'census': each sector's output per worker (input/sector_productivity.csv, builders 1) is divided by its Census 2010
 # employees' mean qualification ** PRODUCTIVITY_EXPONENT over the all-employee mean (world/firms.education_factors).
 # 'off': as the file.

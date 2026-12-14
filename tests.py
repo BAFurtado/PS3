@@ -2502,6 +2502,49 @@ for _a in _pe_hired:
 _pe_lm.candidates = list(_pe_high)
 _pe_lm.matching_firm_offers([(_pe_firm, 1.0)], sim.PARAMS)
 _pe_none = [a for a in _pe_high if a.firm_id == _pe_firm.id]
+# POSTING_EDUCATION_FALLBACK: the level-1 posting takes the level-1 seeker in the first pass, the level-2 posting (no
+# seeker of its level) takes a seeker of another level in the second pass
+_pe_other = next(f for f in sim.firms.values() if f.sector not in ('Trade', 'Government') and not f.own_account)
+_pe_one = [a for a in _pe_jobless if _pe_level(a) == 1 and a not in _pe_low][:1] or _pe_low[:1]
+for _a in _pe_one:
+    if _a.firm_id is not None:
+        sim.firms[_a.firm_id].obit(_a)
+        _a.firm_id = None
+sim.posting_education = {'Trade': ([1], np.array([1.0])), None: ([2], np.array([1.0]))}
+_pe_lm.candidates = _pe_one + list(_pe_high)
+_pe_fb_params = dict(sim.PARAMS, POSTING_EDUCATION_FALLBACK=True)
+_pe_lm.matching_firm_offers([(_pe_firm, 2.0), (_pe_other, 1.0)], _pe_fb_params)
+_pe_fb_trade = [a for a in _pe_one + _pe_high if a.firm_id == _pe_firm.id]
+_pe_fb_other = [a for a in _pe_one + _pe_high if a.firm_id == _pe_other.id]
+# Without the fallback the level-2 posting stays open
+for _a in _pe_fb_trade + _pe_fb_other:
+    sim.firms[_a.firm_id].obit(_a)
+    _a.firm_id = None
+_pe_lm.candidates = _pe_one + list(_pe_high)
+_pe_lm.matching_firm_offers([(_pe_firm, 2.0), (_pe_other, 1.0)], dict(sim.PARAMS, POSTING_EDUCATION_FALLBACK=False))
+_pe_nofb_other = [a for a in _pe_one + _pe_high if a.firm_id == _pe_other.id]
+for _a in [a for a in _pe_one + _pe_high if a.firm_id in (_pe_firm.id, _pe_other.id)]:
+    sim.firms[_a.firm_id].obit(_a)
+    _a.firm_id = None
+check("POSTING_EDUCATION_FALLBACK: a vacancy with no seeker of its level hires from the others after the first pass",
+      len(_pe_fb_trade) == 1 and _pe_level(_pe_fb_trade[0]) == 1 and len(_pe_fb_other) == 1
+      and _pe_level(_pe_fb_other[0]) == 4 and not _pe_nofb_other,
+      f"trade {[_pe_level(a) for a in _pe_fb_trade]}, other {[_pe_level(a) for a in _pe_fb_other]}, "
+      f"other without fallback {len(_pe_nofb_other)}")
+# POSTING_EDUCATION 'municipality': a firm takes its municipality x sector mix where the cell exists, else the run's
+# sector mix by place of work, else all sectors
+from world.own_account import posting_education_by_municipality as _pm_build, posting_mix as _pm_mix
+from types import SimpleNamespace as _pm_ns
+_pm = _pm_build(sim.mun_to_regions)
+_pm_cell = next((k for k in _pm if isinstance(k, tuple)), None)
+_pm_ok = _pm_cell is not None and None in _pm and all(abs(p.sum() - 1) < 1e-9 for _, p in _pm.values())
+if _pm_cell is not None:
+    _pm_firm = _pm_ns(region_id=_pm_cell[0] + '000000', sector=_pm_cell[1])
+    _pm_ok &= _pm_mix(_pm, _pm_firm) is _pm[_pm_cell]
+    _pm_ok &= _pm_mix(_pm, _pm_ns(region_id='0000000000000', sector=_pm_cell[1])) is _pm[_pm_cell[1]]
+    _pm_ok &= _pm_mix(_pm, _pm_ns(region_id='0000000000000', sector='NoSuchSector')) is _pm[None]
+check("POSTING_EDUCATION 'municipality': municipality x sector mix, then sector, then all; mixes sum to 1", _pm_ok,
+      f"cells {sum(isinstance(k, tuple) for k in _pm)}, sectors {sum(isinstance(k, str) for k in _pm)}")
 sim.posting_education = _pe_old
 _pe_lm.candidates = []
 _pe_census = _pe_mix(sim.mun_to_regions)

@@ -26,7 +26,7 @@ from world.transport import TransportNetwork, CommuteAcceptance
 from world.participation import Participation
 from world.startup_jobs import startup_quotas
 from world.social_transfers import SocialTransfers
-from world.own_account import OwnAccountPools, posting_education
+from world.own_account import OwnAccountPools, posting_education, posting_education_by_municipality
 from world.fgts import FgtsAccounts
 from world.house_values import HouseValues, class_tables
 from world.selfbuild import SelfBuild
@@ -409,6 +409,8 @@ class Simulation:
             self.headship = Headship(self)
         if self.PARAMS.get('POSTING_EDUCATION', 'off') == 'census':
             self.posting_education = posting_education(self.mun_to_regions)
+        elif self.PARAMS.get('POSTING_EDUCATION', 'off') == 'municipality':
+            self.posting_education = posting_education_by_municipality(self.mun_to_regions)
         for key in ('HIRING_SAMPLE', 'HIRING_SAMPLE_STARTUP'):
             if self.PARAMS.get(key) in ('commute', 'commute_only') and self.commute_acceptance is None:
                 raise ValueError("%s %r needs COMMUTE_ACCEPTANCE" % (key, self.PARAMS[key]))

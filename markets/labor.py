@@ -294,8 +294,11 @@ class LaborMarket:
         if hiring_sample in ('commute_only', 'gravity'):
             # The sample carries the commute: no commute term in the score, no acceptance draw
             beta = 0.0
+        # POSTING_EDUCATION_FALLBACK: postings with no seeker of their level, matched after the first pass
+        fallback = education is not None and params.get('POSTING_EDUCATION_FALLBACK', False)
+        no_pool = []
         if education is not None:
-            from world.own_account import level
+            from world.own_account import level, posting_mix
             by_level = defaultdict(list)
             by_level_pos = defaultdict(list)
             for i, c in enumerate(candidates):
@@ -305,11 +308,13 @@ class LaborMarket:
             pool = candidates
             pos = None
             if education is not None:
-                # POSTING_EDUCATION 'census': the vacancy's level, from its sector's employees; open if none applies
-                levels, p = education.get(firm.sector, education[None])
+                # POSTING_EDUCATION: the vacancy's level, from its sector's employees; open if none applies
+                levels, p = posting_mix(education, firm)
                 lev = levels[self.seed_np.choice(len(levels), p=p)]
                 pool = by_level.get(lev)
                 if not pool:
+                    if fallback:
+                        no_pool.append((firm, wage))
                     continue
                 pos = by_level_pos[lev]
             if sampler is None:
@@ -328,28 +333,53 @@ class LaborMarket:
             for c, s in zip(sampled_candidates, scores):
                 offers.append((firm, c, s))
 
-        # Then, the criteria is used to order all candidates
-        offers = sorted(offers, key=lambda o: o[2], reverse=True)
         acceptance = getattr(self.sim, 'commute_acceptance', None) \
             if hiring_sample not in ('commute_only', 'gravity') else None
-        for firm, candidate, score in offers:
-            if firm not in done_firms and candidate not in done_cands:
-                employed = candidate in self.on_the_job
-                if employed and (candidate.firm_id is None or candidate.firm_id == firm.id
-                                 or not self.better_job(candidate, firm, wage)):
-                    # ON_THE_JOB_SEARCH: an employee laid off since the search, or offered no better job, passes
-                    continue
-                if acceptance is not None:
-                    # COMMUTE_ACCEPTANCE: a rejected offer passes to the firm's next candidate
-                    home = candidate.family.house.region_id
-                    minutes = self.sim.transport.minutes_between(home, firm.region_id, candidate.has_car)
-                    if self.seed_np.rand() >= acceptance.probability(minutes, home, candidate.has_car):
+
+        def match(offers):
+            # The criteria order all offers; greedy pass
+            offers = sorted(offers, key=lambda o: o[2], reverse=True)
+            for firm, candidate, score in offers:
+                if firm not in done_firms and candidate not in done_cands:
+                    employed = candidate in self.on_the_job
+                    if employed and (candidate.firm_id is None or candidate.firm_id == firm.id
+                                     or not self.better_job(candidate, firm, wage)):
+                        # ON_THE_JOB_SEARCH: an employee laid off since the search, or offered no better job, passes
                         continue
-                if employed:
-                    self.leave_for(candidate)
-                self.apply_assign(candidate, firm)
-                done_firms.add(firm)
-                done_cands.add(candidate)
+                    if acceptance is not None:
+                        # COMMUTE_ACCEPTANCE: a rejected offer passes to the firm's next candidate
+                        home = candidate.family.house.region_id
+                        minutes = self.sim.transport.minutes_between(home, firm.region_id, candidate.has_car)
+                        if self.seed_np.rand() >= acceptance.probability(minutes, home, candidate.has_car):
+                            continue
+                    if employed:
+                        self.leave_for(candidate)
+                    self.apply_assign(candidate, firm)
+                    done_firms.add(firm)
+                    done_cands.add(candidate)
+
+        match(offers)
+        if no_pool:
+            # Second pass: each posting without a seeker of its level samples the seekers of any level still unmatched
+            pos = [i for i, c in enumerate(candidates) if c not in done_cands]
+            pool = [candidates[i] for i in pos]
+            offers = []
+            for firm, wage in (no_pool if pool else []):
+                if sampler is None:
+                    sampled_candidates = self.seed.sample(pool, min(len(pool), sample_size))
+                else:
+                    group, weights = sampler
+                    w = weights(firm.region_id)[group[pos]]
+                    pick = self.seed_np.choice(len(pool), min(len(pool), sample_size), replace=False, p=w / w.sum())
+                    sampled_candidates = [pool[i] for i in pick]
+                scores = self.compute_scores_cobb_douglas_vectorized(
+                    sampled_candidates, firm, wage,
+                    qual_min, qual_max, dist_max, wage_min, wage_max,
+                    alpha, beta,
+                    private_cost, public_cost
+                )
+                offers.extend((firm, c, s) for c, s in zip(sampled_candidates, scores))
+            match(offers)
 
         # If this run was for qualification, another run for distance has to go through
         if flag:
@@ -426,7 +456,7 @@ class LaborMarket:
         """HIRING_RULE 'applications': applications weighted by sector moves and commute, postings ranked by their
         level and qualification, firm-proposing deferred acceptance on job value (Gale and Shapley 1962, College
         admissions and the stability of marriage, American Mathematical Monthly)"""
-        from world.own_account import level
+        from world.own_account import level, posting_mix
         postings = self.available_postings
         seekers = [c for c in self.candidates if not (c in self.on_the_job and c.firm_id is None)]
         if not postings or not seekers:
@@ -441,7 +471,7 @@ class LaborMarket:
         wage = [offers[f.id] for f in postings]
         posting_level = []
         for f in postings:
-            levels, p = education.get(f.sector, education[None])
+            levels, p = posting_mix(education, f)
             posting_level.append(levels[self.seed_np.choice(len(levels), p=p)])
         sectors = sorted({f.sector for f in postings})
         sector_index = np.array([sectors.index(f.sector) for f in postings])

@@ -12,6 +12,9 @@ INCOME = 'input/own_account_income_2010.csv'
 LABOUR_SHARE = 'input/firm_income_2015.csv'
 PRODUCTIVITY = 'input/own_account_productivity_2010.csv'
 LEVELS = [1, 2, 3, 4]
+WORK_FILE = 'input/posting_education_2010.csv'
+# Sample persons behind a municipality x sector mix of POSTING_EDUCATION 'municipality' before it is used
+WORK_MIN_RECORDS = 30
 
 
 def level(agent):
@@ -34,6 +37,34 @@ def posting_education(mun_codes):
         if m.sum() > 0:
             out[sector] = (list(m.index), (m / m.sum()).to_numpy())
     return out
+
+
+def posting_education_by_municipality(mun_codes):
+    """POSTING_EDUCATION 'municipality': the education levels of the Census 2010 employees aged 17-69 by municipality
+    of work and sector (input/posting_education_2010.csv, auxiliary/posting_education.py), {(municipality, sector):
+    (levels, probabilities)} for the cells with at least WORK_MIN_RECORDS sample persons; keys sector and None as
+    posting_education, over the run's municipalities of work, for the other cells"""
+    t = pd.read_csv(WORK_FILE, sep=';')
+    t = t[t.work_mun.isin([int(m) for m in mun_codes])]
+    out = {}
+    for sector, m in [(None, t.groupby('level').persons.sum())] + list(t.groupby('sector')):
+        if sector is not None:
+            m = m.groupby('level').persons.sum()
+        m = m[m > 0]
+        if m.sum() > 0:
+            out[sector] = (list(m.index), (m / m.sum()).to_numpy())
+    for (mun, sector), g in t.groupby(['work_mun', 'sector']):
+        if g.records.sum() >= WORK_MIN_RECORDS:
+            m = g.set_index('level').persons
+            m = m[m > 0]
+            out[(str(mun), sector)] = (list(m.index), (m / m.sum()).to_numpy())
+    return out
+
+
+def posting_mix(education, firm):
+    """(levels, probabilities) of a posting of `firm`: its municipality and sector, else its sector, else all"""
+    return (education.get((str(firm.region_id)[:7], firm.sector)) or education.get(firm.sector)
+            or education[None])
 
 
 def sector_mix(mun_codes):
