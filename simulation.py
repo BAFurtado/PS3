@@ -333,7 +333,8 @@ class Simulation:
         # stable across processes.
         for mun_code, regions in self.mun_to_regions.items():
             self.mun_to_regions[mun_code] = sorted(regions)
-        self.participation = Participation(self.mun_to_regions, self._seed)
+        self.participation = Participation(self.mun_to_regions, self._seed,
+                                           self.PARAMS.get('PARTICIPATION_EDUCATION', False))
         # Monthly separation and job-finding rates (LABOUR_FLOWS); 'education': {level: rate}, and layoffs pick an
         # employee with probability proportional to the separation rate of the employee's level
         flows = self.PARAMS.get('LABOUR_FLOWS', 'legacy')

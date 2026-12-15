@@ -209,6 +209,11 @@ POSTING_EDUCATION_FALLBACK = False
 # employees' mean qualification ** PRODUCTIVITY_EXPONENT over the all-employee mean (world/firms.education_factors).
 # 'off': as the file.
 SECTOR_PRODUCTIVITY_EDUCATION = 'off'
+# True: an agent's chance of being in the labour force also follows its education level, the Census 2010 active share of
+# its level over that of all levels for its sex and age group, rescaled so each municipality's sex x age group keeps
+# its share (world/participation.py, input/participation_education_2010.csv). False: by sex, age group and
+# municipality only.
+PARTICIPATION_EDUCATION = True
 # Percentage of employees' firms hired by distance
 PCT_DISTANCE_HIRING = 0.2
 # GOV_REVISED False: Government's wage share exp(-unemployment x this)
@@ -593,8 +598,8 @@ CONSTRUCTION_FIRM_MARKUP_MULTIPLIER = 5
 # the Census couples' education (world/family_matching.py), wages split by qualification ** PRODUCTIVITY_EXPONENT
 # times a Census age profile and a persistent individual factor (input/wage_dispersion_2010.csv), each area's initial
 # Census income shared among its families by those weights. Who is in the labour force follows Census 2010
-# participation by sex, age group and municipality (world/participation.py); start-up hiring stops at the Census share
-# of the active without a job. Federal benefits (RGPS, BPC, Bolsa Família) are paid from outside the ACP
+# participation by sex, age group, municipality and education level (world/participation.py); start-up hiring stops
+# at the Census share of the active without a job. Federal benefits (RGPS, BPC, Bolsa Família) are paid from outside the ACP
 # (world/social_transfers.py); own-account workers share their sector's own-account part of every purchase
 # (world/own_account.py); public jobs follow the Census 2010 public servants by residence x the state's PNAD Contínua
 # public employment ratio (input/gov_headcount_pnad.csv). Immigration and emigration steer each municipality to its

@@ -1475,6 +1475,27 @@ check("Participation: active share matches the Census rates, draws stable, 70+ i
       abs(np.mean(_pact) - _pexp) < 0.03 and _pstable and not _pt.is_active(_pold) and np.isclose(_pu, _pu_exp)
       and np.isclose(_pinit, 1 - _pf.employed.sum() / _pf.active.sum()) and 0.02 < _pinit < 0.2,
       f"active {np.mean(_pact):.3f} vs {_pexp:.3f}, u {_pu:.3f} vs {_pu_exp:.3f}, start {_pinit:.3f}")
+# PARTICIPATION_EDUCATION: same draws, shares by level that keep each municipality's sex x age group share under the
+# Census level mix, more active at level 4 than at level 1, the plain rule where it is off
+from world.own_account import level as _plevel
+_pe = Participation(sim.mun_to_regions, 7, education=True)
+_pemix = pd.read_csv('input/participation_education_2010.csv', sep=';')
+_pemix = _pemix[_pemix.cod_mun.isin([int(m) for m in sim.mun_to_regions])]
+_pekeep = []
+for (_m, _g, _a), _r in _pe.rates.items():
+    _c = _pemix[(_pemix.cod_mun == int(_m)) & (_pemix.gender == _g) & (_pemix.age_group == _a)]
+    _rl = [_pe.by_level[(_m, _g, _a, _l)] for _l in _c.level]
+    if _c['pop'].sum() > 0 and max(_rl) < 1:
+        _pekeep.append(np.isclose(sum(_c['pop'].to_numpy() * _rl) / _c['pop'].sum(), _r))
+_peact = [_pe.is_active(a) for a in _pa]
+_pel = np.array([_plevel(a) for a in _pa])
+_pe1, _pe4 = np.mean(np.array(_peact)[_pel == 1]), np.mean(np.array(_peact)[_pel == 4])
+check("Participation by education: municipality shares kept under the Census level mix, level 4 more active than "
+      "level 1, same draws, off as before",
+      len(_pekeep) > 0 and all(_pekeep) and _pe4 > _pe1 + 0.05 and _pe.draw(_pa[0]) == _pt.draw(_pa[0])
+      and _pt.by_level is None and abs(np.mean(_peact) - np.mean(_pact)) < 0.03,
+      f"cells {sum(_pekeep)}/{len(_pekeep)}, level 1 {_pe1:.3f}, level 4 {_pe4:.3f}, all {np.mean(_peact):.3f} vs "
+      f"{np.mean(_pact):.3f}")
 
 # Programme funds: after the base months they follow the municipality's base real GDP times the national index, not
 # its current GDP; FGTS and SBPE instalments leave the ACP, market ones stay in the bank, money conserved
