@@ -68,6 +68,9 @@ class LaborMarket:
         # ON_THE_JOB_SEARCH: the month's employed job seekers and the job-to-job moves by education level
         self.on_the_job = set()
         self.moves = defaultdict(int)
+        # POSTING_EDUCATION_SCREEN, after start-up: by level, [unemployed active agents, postings with that minimum
+        # that sampled seekers, hires at, above and below that minimum], cleared monthly
+        self.screen_counts = defaultdict(lambda: [0] * 5)
         self.wage_args = (0.0, 0.0)
         self.current_wage = {}
         # HIRING_RULE 'applications': {kind: {origin sector: {destination sector: share}}} and the Census sector mix
@@ -294,11 +297,14 @@ class LaborMarket:
         if hiring_sample in ('commute_only', 'gravity'):
             # The sample carries the commute: no commute term in the score, no acceptance draw
             beta = 0.0
+        # POSTING_EDUCATION_SCREEN: the posting's level ranks its sampled seekers instead of filtering the pool
+        screen = education is not None and params.get('POSTING_EDUCATION_SCREEN', False)
         # POSTING_EDUCATION_FALLBACK: postings with no seeker of their level, matched after the first pass
-        fallback = education is not None and params.get('POSTING_EDUCATION_FALLBACK', False)
+        fallback = education is not None and not screen and params.get('POSTING_EDUCATION_FALLBACK', False)
         no_pool = []
         if education is not None:
             from world.own_account import level, posting_mix
+        if education is not None and not screen:
             by_level = defaultdict(list)
             by_level_pos = defaultdict(list)
             for i, c in enumerate(candidates):
@@ -307,7 +313,10 @@ class LaborMarket:
         for firm, wage in lst_firms:
             pool = candidates
             pos = None
-            if education is not None:
+            if screen:
+                levels, p = posting_mix(education, firm)
+                minimum = levels[self.seed_np.choice(len(levels), p=p)]
+            elif education is not None:
                 # POSTING_EDUCATION: the vacancy's level, from its sector's employees; open if none applies
                 levels, p = posting_mix(education, firm)
                 lev = levels[self.seed_np.choice(len(levels), p=p)]
@@ -330,6 +339,14 @@ class LaborMarket:
                 alpha, beta,
                 private_cost, public_cost
             )
+            if screen:
+                # Rank: at or above the minimum, closest level first (0-3), then below it, most educated first (5-7)
+                if not self.startup and sampled_candidates:
+                    self.screen_counts[minimum][1] += 1
+                for c, s in zip(sampled_candidates, scores):
+                    gap = level(c) - minimum
+                    offers.append((firm, c, (-(gap if gap >= 0 else 4 - gap), s), minimum))
+                continue
             for c, s in zip(sampled_candidates, scores):
                 offers.append((firm, c, s))
 
@@ -339,7 +356,7 @@ class LaborMarket:
         def match(offers):
             # The criteria order all offers; greedy pass
             offers = sorted(offers, key=lambda o: o[2], reverse=True)
-            for firm, candidate, score in offers:
+            for firm, candidate, score, *minimum in offers:
                 if firm not in done_firms and candidate not in done_cands:
                     employed = candidate in self.on_the_job
                     if employed and (candidate.firm_id is None or candidate.firm_id == firm.id
@@ -354,6 +371,10 @@ class LaborMarket:
                             continue
                     if employed:
                         self.leave_for(candidate)
+                    if minimum and not self.startup:
+                        # POSTING_EDUCATION_SCREEN: hires at, above and below the posting's minimum
+                        gap = level(candidate) - minimum[0]
+                        self.screen_counts[minimum[0]][2 if gap == 0 else 3 if gap > 0 else 4] += 1
                     self.apply_assign(candidate, firm)
                     done_firms.add(firm)
                     done_cands.add(candidate)
@@ -580,8 +601,12 @@ class LaborMarket:
 
     def look_for_jobs(self, agents):
         participation = self.sim.participation
-        self.candidates += [agent for agent in agents.values()
-                            if agent.firm_id is None and participation.is_active(agent)]
+        seekers = [agent for agent in agents.values() if agent.firm_id is None and participation.is_active(agent)]
+        self.candidates += seekers
+        if self.sim.PARAMS.get('POSTING_EDUCATION_SCREEN', False) and not self.startup:
+            from world.own_account import level
+            for agent in seekers:
+                self.screen_counts[level(agent)][0] += 1
 
     def gov_target(self, sim):
         """Government headcount of the current year (RAIS) at the population's scale"""

@@ -352,6 +352,8 @@ class Simulation:
         # job_moves.csv
         self.search_rate = job_search() if self.PARAMS.get('ON_THE_JOB_SEARCH', 'off') == 'pme' else None
         self.job_moves = []
+        # POSTING_EDUCATION_SCREEN: this month's rows of hiring_screen.csv
+        self.hiring_screen = []
         self.stats.participation = self.participation
         self.social_transfers = SocialTransfers(self.mun_to_regions, self.PARAMS['REAIS_PER_MONEY_UNIT'],
                                                self.PARAMS.get('PENSIONS', 'rgps'))
@@ -412,6 +414,8 @@ class Simulation:
             self.posting_education = posting_education(self.mun_to_regions)
         elif self.PARAMS.get('POSTING_EDUCATION', 'off') == 'municipality':
             self.posting_education = posting_education_by_municipality(self.mun_to_regions)
+        if self.PARAMS.get('POSTING_EDUCATION_SCREEN', False) and self.posting_education is None:
+            raise ValueError("POSTING_EDUCATION_SCREEN needs POSTING_EDUCATION 'census' or 'municipality'")
         for key in ('HIRING_SAMPLE', 'HIRING_SAMPLE_STARTUP'):
             if self.PARAMS.get(key) in ('commute', 'commute_only') and self.commute_acceptance is None:
                 raise ValueError("%s %r needs COMMUTE_ACCEPTANCE" % (key, self.PARAMS[key]))
@@ -861,6 +865,10 @@ class Simulation:
             moves = self.labor_market.moves
             self.job_moves = [(k, searched[0][k], searched[1][k], moves[k]) for k in sorted(self.search_rate)]
             moves.clear()
+        if self.PARAMS.get('POSTING_EDUCATION_SCREEN', False):
+            counts = self.labor_market.screen_counts
+            self.hiring_screen = [(k,) + tuple(counts[k]) for k in (1, 2, 3, 4)]
+            counts.clear()
         self.own_account.monthly(current_unemployment)
 
         # Natural job separation: workers quit/reach contract end at an exogenous monthly rate.

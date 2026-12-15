@@ -201,14 +201,19 @@ PUBLIC_TAXES_OUT = False
 # 'municipality': as 'census', the level from the Census 2010 employees of its sector working in the firm's
 # municipality (input/posting_education_2010.csv), the run's sector mix by place of work where that cell has under
 # 30 sample persons.
-POSTING_EDUCATION = 'off'
+POSTING_EDUCATION = 'municipality'
 # With POSTING_EDUCATION 'census': True, a vacancy with no applicant of its level samples, after the first pass, the
 # seekers of any level still unmatched, with the HIRING_SAMPLE weights. False: it stays open.
 POSTING_EDUCATION_FALLBACK = False
+# True, with POSTING_EDUCATION 'census' or 'municipality': each vacancy samples seekers of every level with the
+# HIRING_SAMPLE weights, and its level is a minimum. It hires a sampled seeker at or above the minimum, the closest
+# level first, else the most educated below it. POSTING_EDUCATION_FALLBACK does not apply. False: the level filters
+# the seekers before the sample.
+POSTING_EDUCATION_SCREEN = True
 # 'census': each sector's output per worker (input/sector_productivity.csv, builders 1) is divided by its Census 2010
 # employees' mean qualification ** PRODUCTIVITY_EXPONENT over the all-employee mean (world/firms.education_factors).
 # 'off': as the file.
-SECTOR_PRODUCTIVITY_EDUCATION = 'off'
+SECTOR_PRODUCTIVITY_EDUCATION = 'census'
 # True: an agent's chance of being in the labour force also follows its education level, the Census 2010 active share of
 # its level over that of all levels for its sex and age group, rescaled so each municipality's sex x age group keeps
 # its share (world/participation.py, input/participation_education_2010.csv). False: by sex, age group and

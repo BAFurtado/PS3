@@ -1696,7 +1696,10 @@ _bld = next(f for f in sim.firms.values() if f.sector == 'Construction')
 _sp_saved = (_fin.sector_productivity, _bld.sector_productivity)
 _fin.sector_productivity = _bld.sector_productivity = 1.0
 _cap0 = _fin.capacity(_alpha, _div)
+_spe_saved = sim.PARAMS['SECTOR_PRODUCTIVITY_EDUCATION']
+sim.PARAMS['SECTOR_PRODUCTIVITY_EDUCATION'] = 'off'
 set_sector_productivity(sim, [_fin, _bld])
+sim.PARAMS['SECTOR_PRODUCTIVITY_EDUCATION'] = _spe_saved
 _ratio = _fin.capacity(_alpha, _div) / _cap0
 _bld_factor = _bld.sector_productivity
 _fin.sector_productivity, _bld.sector_productivity = _sp_saved
@@ -2513,15 +2516,17 @@ for _a in _pe_jobless:
 _pe_low = [a for a in _pe_jobless if _pe_level(a) == 1][:5]
 _pe_high = [a for a in _pe_jobless if _pe_level(a) == 4][:5]
 _pe_old = sim.posting_education
+# The level filters the seekers (POSTING_EDUCATION_SCREEN off) in the filter and fallback cases
+_pe_filter = dict(sim.PARAMS, POSTING_EDUCATION_SCREEN=False)
 sim.posting_education = {None: ([1], np.array([1.0]))}
 _pe_lm.candidates = _pe_low + _pe_high
-_pe_lm.matching_firm_offers([(_pe_firm, 1.0)], sim.PARAMS)
+_pe_lm.matching_firm_offers([(_pe_firm, 1.0)], _pe_filter)
 _pe_hired = [a for a in _pe_low + _pe_high if a.firm_id == _pe_firm.id]
 for _a in _pe_hired:
     _pe_firm.obit(_a)
     _a.firm_id = None
 _pe_lm.candidates = list(_pe_high)
-_pe_lm.matching_firm_offers([(_pe_firm, 1.0)], sim.PARAMS)
+_pe_lm.matching_firm_offers([(_pe_firm, 1.0)], _pe_filter)
 _pe_none = [a for a in _pe_high if a.firm_id == _pe_firm.id]
 # POSTING_EDUCATION_FALLBACK: the level-1 posting takes the level-1 seeker in the first pass, the level-2 posting (no
 # seeker of its level) takes a seeker of another level in the second pass
@@ -2533,7 +2538,7 @@ for _a in _pe_one:
         _a.firm_id = None
 sim.posting_education = {'Trade': ([1], np.array([1.0])), None: ([2], np.array([1.0]))}
 _pe_lm.candidates = _pe_one + list(_pe_high)
-_pe_fb_params = dict(sim.PARAMS, POSTING_EDUCATION_FALLBACK=True)
+_pe_fb_params = dict(_pe_filter, POSTING_EDUCATION_FALLBACK=True)
 _pe_lm.matching_firm_offers([(_pe_firm, 2.0), (_pe_other, 1.0)], _pe_fb_params)
 _pe_fb_trade = [a for a in _pe_one + _pe_high if a.firm_id == _pe_firm.id]
 _pe_fb_other = [a for a in _pe_one + _pe_high if a.firm_id == _pe_other.id]
@@ -2542,7 +2547,7 @@ for _a in _pe_fb_trade + _pe_fb_other:
     sim.firms[_a.firm_id].obit(_a)
     _a.firm_id = None
 _pe_lm.candidates = _pe_one + list(_pe_high)
-_pe_lm.matching_firm_offers([(_pe_firm, 2.0), (_pe_other, 1.0)], dict(sim.PARAMS, POSTING_EDUCATION_FALLBACK=False))
+_pe_lm.matching_firm_offers([(_pe_firm, 2.0), (_pe_other, 1.0)], dict(_pe_filter, POSTING_EDUCATION_FALLBACK=False))
 _pe_nofb_other = [a for a in _pe_one + _pe_high if a.firm_id == _pe_other.id]
 for _a in [a for a in _pe_one + _pe_high if a.firm_id in (_pe_firm.id, _pe_other.id)]:
     sim.firms[_a.firm_id].obit(_a)
@@ -2566,6 +2571,27 @@ if _pm_cell is not None:
     _pm_ok &= _pm_mix(_pm, _pm_ns(region_id='0000000000000', sector='NoSuchSector')) is _pm[None]
 check("POSTING_EDUCATION 'municipality': municipality x sector mix, then sector, then all; mixes sum to 1", _pm_ok,
       f"cells {sum(isinstance(k, tuple) for k in _pm)}, sectors {sum(isinstance(k, str) for k in _pm)}")
+# POSTING_EDUCATION_SCREEN: a level-2 posting takes the level-2 seeker over levels 1 and 4, then level 4 over level 1;
+# a level-4 posting with seekers of levels 1 and 2 takes level 2; the counts record one hire at, above and below
+_ps_by = {k: [a for a in _pe_jobless if _pe_level(a) == k and a.firm_id is None] for k in (1, 2, 4)}
+_ps_params = dict(sim.PARAMS, POSTING_EDUCATION_SCREEN=True)
+_ps_got = []
+_pe_lm.screen_counts.clear()
+for _ps_min, _ps_levels in ((2, (1, 2, 4)), (2, (1, 4)), (4, (1, 2))):
+    sim.posting_education = {None: ([_ps_min], np.array([1.0]))}
+    _ps_pool = [_ps_by[k][0] for k in _ps_levels if _ps_by[k]]
+    _pe_lm.candidates = list(_ps_pool)
+    _pe_lm.matching_firm_offers([(_pe_firm, 1.0)], _ps_params)
+    _ps_hired = [a for a in _ps_pool if a.firm_id == _pe_firm.id]
+    _ps_got.append([_pe_level(a) for a in _ps_hired])
+    for _a in _ps_hired:
+        _pe_firm.obit(_a)
+        _a.firm_id = None
+_ps_counts = {k: list(v) for k, v in _pe_lm.screen_counts.items()}
+_pe_lm.screen_counts.clear()
+check("POSTING_EDUCATION_SCREEN: closest level at or above the minimum first, else the most educated below",
+      _ps_got == [[2], [4], [2]] and _ps_counts == {2: [0, 2, 1, 1, 0], 4: [0, 1, 0, 0, 1]},
+      f"hired {_ps_got}, counts {_ps_counts}")
 sim.posting_education = _pe_old
 _pe_lm.candidates = []
 _pe_census = _pe_mix(sim.mun_to_regions)

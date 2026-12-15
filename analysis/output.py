@@ -556,7 +556,8 @@ class Output:
     def __init__(self, sim, output_path):
         all_files = ['stats', 'regional', 'time', 'firms', 'banks',
                      'houses', 'agents', 'families', 'grave', 'construction',
-                     'head', 'neighbourhood', 'sales', 'job_moves', 'fare_subsidy']
+                     'head', 'neighbourhood', 'sales', 'job_moves', 'fare_subsidy',
+                     'hiring_screen']
 
         self.sim = sim
         self.times = []
@@ -801,6 +802,13 @@ class Output:
                 for row in sim.job_moves:
                     fp.write('%s;%d;%d;%d;%d\n' % ((sim.clock.days,) + row))
             sim.job_moves = []
+        if sim.hiring_screen:
+            # POSTING_EDUCATION_SCREEN: one row per education level, unemployed active agents, postings with that
+            # minimum, hires at, above and below it
+            with open(self.hiring_screen_path, 'a') as fp:
+                for row in sim.hiring_screen:
+                    fp.write('%s;%d;%d;%d;%d;%d;%d\n' % ((sim.clock.days,) + row))
+            sim.hiring_screen = []
         from agents.firm import UNPLANNED_SECTORS
         planned =[f for f in sim.firms.values() if f.sector not in UNPLANNED_SECTORS]
         capacity = sum(f.last_capacity for f in planned)
