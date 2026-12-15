@@ -46,6 +46,9 @@ SAVE_DATA_PERIDIOCITY = 'QUARTERLY'
 SAVE_DATA = []
 # SAVE_DATA = ['agents', 'house', 'family']
 
+# First year whose SAVE_DATA files are saved (None: every year). Stats and regional are saved every month.
+SAVE_DATA_FROM = None
+
 # What data to average across all runs.
 # If plotting and not 'firms', 'banks', 'construction' or 'regional',
 # needs to include them in SAVE_DATA as well

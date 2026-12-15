@@ -12,7 +12,7 @@ otimizado equals the base run of the same area and seed before START-01. The mat
 also runs the three scenarios with area weights (base_area, padrao_area, otimizado_area).
 Settings of every run: the code defaults, with COMMUTE_ACCEPTANCE from the acceptance= option (default census2022).
 Seeds SEED + i (i = 0-9, the seeds of runner_mcmv2026). Saved: stats, regional, and the parquet files of the save= option every January
-(default agents, families, houses and firms).
+from START on (default agents, families, houses and firms).
 
 Modes (cwd = repository root):
     python runner_enmu.py teste CPUS             Teresina, the six scenarios, seed 0, 2 years, networks from
@@ -24,8 +24,9 @@ Modes (cwd = repository root):
         area=0         without the area-weights scenarios of Teresina
         acceptance=X   COMMUTE_ACCEPTANCE X in every run (default census2022), output in output/enmu2026_rede_X,
                        or output/enmu2026_rede for off
-        save=A,B       the parquet files saved every January: agents, family, house, firms (firms also writes
-                       construction), or none (default agents,family,house,firms); stats and regional always
+        save=A,B       the parquet files saved every January from START: agents, family, house, firms (firms
+                       also writes construction), or none (default agents,family,house,firms); stats and regional
+                       always
     python runner_enmu.py conferir [acceptance=X]   finished runs, identity with the reference before START-01
 
 Output: output/enmu2026_rede_census2022/<scenario>/<CITY>/<i>/; queue manifest and log in
@@ -69,6 +70,7 @@ def save_list(value):
 
 
 R.conf.RUN['SAVE_DATA'] = save_list(os.environ[SAVE_ENV]) if os.environ.get(SAVE_ENV) else list(SAVE_DEFAULT)
+R.conf.RUN['SAVE_DATA_FROM'] = START
 logger = logging.getLogger('main')
 
 

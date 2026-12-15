@@ -948,8 +948,7 @@ class Simulation:
         # Getting regional GDP
         self.output.save_regional_report(self)
 
-        if conf.RUN["SAVE_DATA_PERIDIOCITY"] == "MONTHLY":
-            self.output.save_data(self)
+        self.save_data("MONTHLY")
 
         if conf.RUN["PRINT_STATISTICS_AND_RESULTS_DURING_PROCESS"]:
             self.logger.info(self.clock.days)
@@ -962,11 +961,15 @@ class Simulation:
         return avg_t if tradable else avg_n
 
     def quarterly(self):
-        if conf.RUN["SAVE_DATA_PERIDIOCITY"] == "QUARTERLY":
-            self.output.save_data(self)
+        self.save_data("QUARTERLY")
 
     def yearly(self):
-        if conf.RUN["SAVE_DATA_PERIDIOCITY"] == "ANNUALLY":
+        self.save_data("ANNUALLY")
+
+    def save_data(self, periodicity):
+        """The SAVE_DATA files, at SAVE_DATA_PERIDIOCITY, from the year SAVE_DATA_FROM on"""
+        first = conf.RUN.get("SAVE_DATA_FROM")
+        if conf.RUN["SAVE_DATA_PERIDIOCITY"] == periodicity and (first is None or self.clock.year >= first):
             self.output.save_data(self)
 
 
