@@ -123,7 +123,7 @@ class Headship:
 
     def units(self, family):
         """Who in the household may leave: adults 21 or older outside the oldest adult's couple, a couple together"""
-        adults = sorted((m for m in family.members.values() if m.age >= 21), key=lambda m: (-m.age, m.id))
+        adults = sorted((m for m in family.members.values() if m.age >= 21), key=lambda m: (-m.age, str(m.id)))
         if len(adults) < 2:
             return []
         oldest = adults[0]

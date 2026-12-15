@@ -3845,6 +3845,17 @@ check("HOUSEHOLD_FORMATION 'headship': the oldest adult and their partner stay, 
       "under 21 stay",
       _hs_u == [(2, 3), (4,)] and _hs_u2 == [(2, 3)], f"{_hs_u} {_hs_u2}")
 
+# Adults of the same age with a numeric id (born in the run) and a text id (start-up population) in one household
+_hs_fam = _HsNS(members={})
+_hs_mixed = [_HsNS(id=i, age=a, partner=None, family=_hs_fam) for i, a in ((7, 21), ('i12', 21), ('i3', 50))]
+_hs_fam.members = {a.id: a for a in _hs_mixed}
+try:
+    _hs_u3 = sorted(tuple(sorted(str(m.id) for m in u)) for u in _hs.units(_hs_fam))
+except TypeError as _e:
+    _hs_u3 = repr(_e)
+check("HOUSEHOLD_FORMATION 'headship': adults of the same age with numeric and text ids are ordered",
+      _hs_u3 == [('7',), ('i12',)], f"{_hs_u3}")
+
 # Below the target a twelfth of the shortfall leaves home, each unit settled in a house of its own
 _hs = _hs_files(1.0, 1.0)
 _hs.update()
