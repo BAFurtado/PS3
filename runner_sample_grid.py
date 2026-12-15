@@ -1,6 +1,6 @@
 """
 HIRING_SAMPLE_SIZE grid: 20 (the default) against 10, 40 and 80, paired by seed, on the settings of runner_jobsearch_ab
-'off' (ENMU base, runner_enmu.COMMON with LABOUR_FLOWS 'education', TRANSPORT_WEIGHTS trips, base network all through,
+'off' (ENMU base, code defaults, TRANSPORT_WEIGHTS trips, base network all through,
 ON_THE_JOB_SEARCH off), the six ENMU areas, 2010-2021, seeds SEED + i. Saved: stats, regional, houses and agents parquet
 every January, sales.csv. The 20 side has the settings of output/jobsearch_ab/off, whose runs can be linked in.
 

@@ -10,12 +10,8 @@ network, and the home municipality's public investment pays Transport the fare a
 one (FARE_SUBSIDY gap). The infrastructure capex is not spent in the model (PUBLIC_WORKS off). Every run of padrao and
 otimizado equals the base run of the same area and seed before START-01. The matrices use trips weights. Teresina
 also runs the three scenarios with area weights (base_area, padrao_area, otimizado_area).
-Settings of every run: CAR_OWNERSHIP census2022, LOCATION_CHOICE logit, VACANCY_SCOPE region, TRANSPORT_MONEY fare,
-RENT_LEVEL census_ap, HOUSING_BIDDING filatova, LABOUR_FLOWS education, MCMV_ALLOCATION metro, MCMV_COMMISSION,
-SECTOR_DECK municipality, HOUSEHOLD_MARKET distance, HOUSEHOLD_RETRY, DEMAND_SIGNAL_UNMET, FIRM_ENTRY unserved,
-PRICE_REFUSAL_CAP, UNSTAFFED_BUFFER, STARTUP_JOBS census, STARTUP_FIRMS census, TRANSPORT_BASE census2022,
-HIRING_SAMPLE gravity (HIRING_WITHIN_DECAY by ACP), COMMUTE_ACCEPTANCE census2022 (acceptance= option), the other settings at the code defaults. Seeds SEED + i (i = 0-9,
-the seeds of runner_mcmv2026). Saved: stats, regional, and the parquet files of the save= option every January
+Settings of every run: the code defaults, with COMMUTE_ACCEPTANCE from the acceptance= option (default census2022).
+Seeds SEED + i (i = 0-9, the seeds of runner_mcmv2026). Saved: stats, regional, and the parquet files of the save= option every January
 (default agents, families, houses and firms).
 
 Modes (cwd = repository root):
@@ -56,31 +52,6 @@ YEARS = 14
 CITIES = ['BRASILIA', 'FORTALEZA', 'GOIANIA', 'MANAUS', 'BAIXADA SANTISTA', 'TERESINA']
 AREA_CITIES = ['TERESINA']
 FUTURES = ['padrao', 'otimizado']
-COMMON = {
-    'CAR_OWNERSHIP': 'census2022',
-    'TRANSPORT_TIME': False,
-    'LOCATION_CHOICE': 'logit',
-    'VACANCY_SCOPE': 'region',
-    'BUILD_VACANCY_SCOPE': 'region',
-    'CONSTRUCTION_PAY': 'trailing',
-    'TRANSPORT_MONEY': 'fare',
-    'RENT_LEVEL': 'census_ap',
-    'HOUSING_BIDDING': 'filatova',
-    'LABOUR_FLOWS': 'education',
-    'MCMV_ALLOCATION': 'metro',
-    'MCMV_COMMISSION': True,
-    'SECTOR_DECK': 'municipality',
-    'HOUSEHOLD_MARKET': 'distance',
-    'HOUSEHOLD_RETRY': True,
-    'DEMAND_SIGNAL_UNMET': True,
-    'FIRM_ENTRY': 'unserved',
-    'PRICE_REFUSAL_CAP': True,
-    'UNSTAFFED_BUFFER': True,
-    'STARTUP_JOBS': 'census',
-    'STARTUP_FIRMS': 'census',
-    'TRANSPORT_BASE': 'census2022',
-    'HIRING_SAMPLE': 'gravity',
-}
 ACCEPTANCE = 'census2022'
 SAVE_DEFAULT = ['agents', 'family', 'house', 'firms']
 SAVE_NAMES = {'agents', 'family', 'house', 'firms', 'sales', 'neighbourhood', 'grave', 'head', 'banks'}
@@ -220,7 +191,7 @@ if __name__ == '__main__':
         names = add_scenarios()
         check_inputs(['TERESINA'])
         run(root, queue(names, ['TERESINA'], [0]), int(sys.argv[2]), root,
-            dict(COMMON, TOTAL_DAYS=730, COMMUTE_ACCEPTANCE=ACCEPTANCE), start=2011)
+            dict(TOTAL_DAYS=730, COMMUTE_ACCEPTANCE=ACCEPTANCE), start=2011)
         R.conferir(root, datetime.date(2011, 1, 1))
         differences(root, datetime.date(2011, 1, 1))
     elif mode == 'lote' and len(sys.argv) >= 3:
@@ -239,7 +210,7 @@ if __name__ == '__main__':
         handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s'))
         logging.getLogger().addHandler(handler)
         logger.info('areas %s, part %d/%d, %d runs', ','.join(o['cities']), o['k'], o['n'], len(items))
-        run(root, items, int(sys.argv[2]), manifest_dir, dict(COMMON, COMMUTE_ACCEPTANCE=o['acceptance']))
+        run(root, items, int(sys.argv[2]), manifest_dir, dict(COMMUTE_ACCEPTANCE=o['acceptance']))
         R.conferir(root, datetime.date(START, 1, 1))
     else:
         sys.exit(__doc__)

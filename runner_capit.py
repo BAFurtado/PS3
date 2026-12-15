@@ -1,7 +1,7 @@
 """
 Capitalisation test of the ENMU runs: does a large cut in commute time raise house prices where it falls?
 
-One area (CITY), the settings of runner_enmu.py (COMMON, trips weights, acceptance off). From START-01 the network
+One area (CITY), the settings of runner_enmu.py (code defaults, trips weights, acceptance off). From START-01 the network
 switches at once to the state 'capit': the Rede Base, with the transit minutes from every treated AP to every
 destination times FACTOR. Car minutes stay as they are. The treated APs are a random half of the area's APs (fixed
 draw, TREATED_SEED), the other half are controls in the same run. The state is added to the matrix in memory
@@ -191,7 +191,7 @@ if __name__ == '__main__':
         pd.Series(sorted(TREATED), name='region_id').to_csv(os.path.join(OUTPUT, 'tratadas.csv'), index=False)
         seeds = int(sys.argv[3]) if len(sys.argv) > 3 else 6
         items = [('capit', CITY, i) for i in range(seeds)]
-        E.run(OUTPUT, items, int(sys.argv[2]), os.path.join(OUTPUT, 'queue'), dict(E.COMMON))
+        E.run(OUTPUT, items, int(sys.argv[2]), os.path.join(OUTPUT, 'queue'), dict(COMMUTE_ACCEPTANCE='off'))
     elif mode == 'analisar':
         analisar()
     else:

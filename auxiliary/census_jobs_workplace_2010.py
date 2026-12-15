@@ -8,7 +8,7 @@ servants (V6930 2) are left out in every sector: they set the Government headcou
 Work municipality: the residence for V0660 1 (own home) and 2 (this municipality), V6604 for 3 (another
 municipality). Kept when the work municipality belongs to the residence's ACP. Persons are summed with the sample weight V0010.
 
-    python auxiliary/census_jobs_workplace_2010.py MICRODATA [ACP ...]   default ACPs: the six ENMU areas
+    python auxiliary/census_jobs_workplace_2010.py MICRODATA [ACP ...]   default ACPs: every ACP of input/ACPs_MUN_CODES.csv
 
 writes input/census_jobs_workplace_2010.csv: acp;work_mun;persons
 """
@@ -19,7 +19,7 @@ from collections import defaultdict
 
 import pandas as pd
 
-from auxiliary.commute_ap_education_2010 import ACPS, UF
+from auxiliary.commute_ap_education_2010 import UF
 from auxiliary.own_account import sector
 
 OUT = 'input/census_jobs_workplace_2010.csv'
@@ -53,6 +53,6 @@ def read(microdata, acps):
 
 if __name__ == '__main__':
     microdata = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/MyModels/censo2010/data/amostra')
-    table = read(microdata, sys.argv[2:] or ACPS)
+    table = read(microdata, sys.argv[2:] or sorted(pd.read_csv('input/ACPs_MUN_CODES.csv', sep=';').ACPs.unique()))
     table.to_csv(OUT, sep=';', index=False)
     print('wrote', OUT)

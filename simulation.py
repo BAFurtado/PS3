@@ -33,7 +33,7 @@ from world.selfbuild import SelfBuild
 from world.headship import Headship
 from markets.goods import RegionalMarket, External
 from markets.labor import car_wage_deciles, job_search, labour_flows
-from world.cars import CarOwnership
+from world.cars import CarOwnership, cars_covered
 from world.location import LocationChoice
 
 
@@ -159,6 +159,7 @@ class Simulation:
         self.transport = TransportNetwork(self.PARAMS, self.geo.processing_acps, self.logger.logger)
         if self.transport.matrix is not None:
             self.transport.update(self.PARAMS['STARTING_DAY'])
+        self.data_fallbacks()
         self.labor_market = markets.LaborMarket(self, self.seed, self.seed_np)
         self.housing = markets.HousingMarket()
         self.heads = population.HouseholdsHeads(self)
@@ -569,6 +570,27 @@ class Simulation:
         self.labor_market.on_the_job = set(searchers)
         self.labor_market.candidates += searchers
         return employees, seekers
+
+    def data_fallbacks(self):
+        """Settings whose data cover some ACPs only. Without a travel-time matrix: LOCATION_CHOICE 'off',
+        COMMUTE_ACCEPTANCE 'off', and a HIRING_SAMPLE or HIRING_SAMPLE_STARTUP that reads minutes ('gravity',
+        'commute', 'commute_only') 'metro'. CAR_OWNERSHIP 'census2022' is 'census' where a processing ACP has no
+        Census 2022 row. Each change is logged."""
+        changes = {}
+        if self.transport.matrix is None:
+            if self.PARAMS.get('LOCATION_CHOICE', 'off') != 'off':
+                changes['LOCATION_CHOICE'] = 'off'
+            if self.PARAMS.get('COMMUTE_ACCEPTANCE', 'off') != 'off':
+                changes['COMMUTE_ACCEPTANCE'] = 'off'
+            for key in ('HIRING_SAMPLE', 'HIRING_SAMPLE_STARTUP'):
+                if self.PARAMS.get(key) in ('gravity', 'commute', 'commute_only'):
+                    changes[key] = 'metro'
+        if self.PARAMS.get('CAR_OWNERSHIP') == 'census2022' and not cars_covered(self.geo.processing_acps, 'census2022'):
+            changes['CAR_OWNERSHIP'] = 'census'
+        for key, value in changes.items():
+            self.logger.logger.info('%s %r -> %r: no data for %s', key, self.PARAMS[key], value,
+                                    ', '.join(self.geo.processing_acps))
+            self.PARAMS[key] = value
 
     def set_fare_bill(self):
         """TRANSPORT_MONEY 'fare': the monthly fare bill is FARE_INCOME_SHARE times the mean of last month's salaries

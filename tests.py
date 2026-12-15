@@ -34,6 +34,13 @@ print("Initializing simulation (1 000-day run on ARACAJU @ 1%)...")
 conf.PARAMS["TOTAL_DAYS"] = 1_000
 conf.PARAMS["PROCESSING_ACPS"] = ["ARACAJU"]
 conf.PARAMS["PERCENTAGE_ACTUAL_POP"] = 0.01
+# The tests check each mechanism on these settings, the code defaults before runner_enmu's settings became the defaults
+conf.PARAMS.update(CAR_OWNERSHIP='census', LOCATION_CHOICE='off', VACANCY_SCOPE='acp', BUILD_VACANCY_SCOPE='acp',
+                   CONSTRUCTION_PAY='month', TRANSPORT_MONEY='distance', RENT_LEVEL='census', HOUSING_BIDDING='off',
+                   LABOUR_FLOWS='data', MCMV_ALLOCATION='municipal', MCMV_COMMISSION=False, SECTOR_DECK='acp',
+                   HOUSEHOLD_MARKET='acp', HOUSEHOLD_RETRY=False, DEMAND_SIGNAL_UNMET=False, FIRM_ENTRY='rais',
+                   PRICE_REFUSAL_CAP=False, UNSTAFFED_BUFFER=False, STARTUP_JOBS='off', STARTUP_FIRMS='rais',
+                   TRANSPORT_BASE='partner', HIRING_SAMPLE='metro', COMMUTE_ACCEPTANCE='off', TRANSPORT_WEIGHTS=None)
 
 # Own directory: parallel test runs (e.g. two worktrees) must not append to the same stats.csv
 path = tempfile.mkdtemp(prefix="ps3_tests_")
@@ -4059,6 +4066,30 @@ check("STARTUP_ROUNDING 'random': each cell rounded down or up, the total kept, 
           and all(int(v) <= d[k] <= int(v) + 1 for k, v in _sr_exact.items()) for d in _sr_draws)
       and abs(_sr_mean_old - _sr_old) < 0.05 * max(_sr_old, 1) and _sr_same and _sr_none,
       f"{_sr_r}: 75+ exact {_sr_old:.2f}, mean drawn {_sr_mean_old:.2f}, same {_sr_same}, none {_sr_none}")
+
+# Simulation.data_fallbacks: without a travel-time matrix the settings that read minutes fall back, CAR_OWNERSHIP
+# 'census2022' is 'census' where the ACP has no Census 2022 row; with both, nothing changes
+_df_keys = ('LOCATION_CHOICE', 'COMMUTE_ACCEPTANCE', 'HIRING_SAMPLE', 'CAR_OWNERSHIP')
+import logging  # noqa: E402
+_df_log = SimpleNamespace(logger=logging.getLogger('tests'))
+
+
+def _df_stub(acp, matrix):
+    return SimpleNamespace(PARAMS=dict(LOCATION_CHOICE='logit', COMMUTE_ACCEPTANCE='census2022', HIRING_SAMPLE='gravity',
+                                       HIRING_SAMPLE_STARTUP=None, CAR_OWNERSHIP='census2022'),
+                           transport=SimpleNamespace(matrix=matrix), geo=SimpleNamespace(processing_acps=[acp]),
+                           logger=_df_log)
+
+
+_df_none, _df_full = _df_stub('ARACAJU', None), _df_stub('TERESINA', object())
+Simulation.data_fallbacks(_df_none)
+Simulation.data_fallbacks(_df_full)
+check("data_fallbacks: ARACAJU (no matrix, no 2022 car row) gets LOCATION_CHOICE off, COMMUTE_ACCEPTANCE off, "
+      "HIRING_SAMPLE metro, CAR_OWNERSHIP census; TERESINA keeps every setting",
+      [_df_none.PARAMS[k] for k in _df_keys] == ['off', 'off', 'metro', 'census']
+      and _df_none.PARAMS['HIRING_SAMPLE_STARTUP'] is None
+      and [_df_full.PARAMS[k] for k in _df_keys] == ['logit', 'census2022', 'gravity', 'census2022'],
+      f"{[_df_none.PARAMS[k] for k in _df_keys]}, {[_df_full.PARAMS[k] for k in _df_keys]}")
 
 # ── summary ──────────────────────────────────────────────────────────────────
 print(f"\n{'─' * 50}")

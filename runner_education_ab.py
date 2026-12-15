@@ -1,7 +1,7 @@
 """
 POSTING_EDUCATION A/B: 'off' (any applicant fills any vacancy) against 'census' (each vacancy draws its education level
 from its sector's Census 2010 employees and is filled from applicants of that level), paired by seed. Both sides as
-the ENMU base scenario (runner_enmu.COMMON, TRANSPORT_WEIGHTS trips, base network all through), 2010-2021, seeds
+the ENMU base scenario (code defaults, TRANSPORT_WEIGHTS trips, base network all through), 2010-2021, seeds
 SEED + i, the settings of runner_decay_ab 'off', whose runs serve as the 'off' side where they exist. Saved: stats,
 regional, houses and agents parquet every January, sales.csv.
 
@@ -25,13 +25,12 @@ import os
 import numpy as np
 import pandas as pd
 
-import runner_enmu as E
 import runner_rent_ap as A
 
 A.OUTPUT = 'output/education_ab'
 A.KEY = 'POSTING_EDUCATION'
 A.LEVELS = ['off', 'census']
-A.BASE = dict(E.COMMON, TRANSPORT_WEIGHTS='trips', TRANSPORT_SCHEDULE=None)
+A.BASE = dict(TRANSPORT_WEIGHTS='trips', TRANSPORT_SCHEDULE=None)
 A.V.R.conf.RUN['SAVE_DATA'] = ['house', 'sales', 'agents']
 PRIVATE = os.path.expanduser('~/MyModels/PS3/private')
 CENSUS_EDU = os.path.join(PRIVATE, 'analysis/enmu/census_edu_enmu_2010.csv')

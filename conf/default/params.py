@@ -38,26 +38,26 @@ PRICE_ANCHOR = 'national'
 INVENTORY_TARGET_RATIO = 0.2
 # Demand signal for production and hiring (step 2b). True: sales plus the quantity refused for lack of stock, so demand a
 # firm could not serve (household, input or external) asks for more output. False (old model): sales only.
-DEMAND_SIGNAL_UNMET = False
+DEMAND_SIGNAL_UNMET = True
 # Price response to refused demand, θ (step 2b/3). A firm that refused buyers for lack of stock this month raises its
 # price, when it revises it (STICKY_PRICES), by θ × refused / (sold + refused), beyond PRICE_MARKUP_CAP, and does not
 # lower it that month. Goods firms only (not Construction). 0 (old model): refusals do not move prices.
 PRICE_DEMAND_RESPONSE = 0.1
 # True: the PRICE_DEMAND_RESPONSE rise stops at the inventory rule's ceiling, avg_prices x (1 + PRICE_MARKUP_CAP), and a
 # price already above it does not rise. False: the rise has no ceiling.
-PRICE_REFUSAL_CAP = False
+PRICE_REFUSAL_CAP = True
 # Number of firms consulted before consumption
 SIZE_MARKET = 5
 # A household refused (or served only in part) for lack of stock by the firm it picked tries the other stocked firms of
 # the same sample, in the order of its strategy (price or distance), until the money is spent. False (old model): the
 # rest goes back to savings. Refused quantity stays recorded at each firm that refused it (its demand signal).
-HOUSEHOLD_RETRY = False
+HOUSEHOLD_RETRY = True
 # 'municipality': for HOUSEHOLD_LOCAL_SECTORS a household draws its SIZE_MARKET firms from the stocked firms of its own
 # municipality, and from the whole ACP when its municipality has none. 'distance': for HOUSEHOLD_LOCAL_SECTORS it
 # draws them from the stocked firms of the whole ACP without replacement, with weight
 # exp(-HOUSEHOLD_DISTANCE_DECAY x km + HOUSEHOLD_MUNICIPALITY_WEIGHT x [firm in the household's municipality]), km in a
 # straight line from the centroid of the household's region. 'acp': uniformly from the whole ACP for every sector.
-HOUSEHOLD_MARKET = 'acp'
+HOUSEHOLD_MARKET = 'distance'
 # Sectors bought under HOUSEHOLD_MARKET 'municipality' and 'distance'
 HOUSEHOLD_LOCAL_SECTORS = ['Trade', 'OtherServices']
 # Per km, by sector, and the log weight of the household's own municipality, by sector: maximum likelihood over
@@ -77,7 +77,7 @@ NATURAL_SEPARATION_RATE = 0.010
 # unemployed -> employed rate (PME 2010, input/labour_flows_2010.csv); 'education' both rates of the worker's Census
 # education level, and layoffs drawn with weights equal to the level's separation rate
 # (input/labour_flows_level_2010.csv)
-LABOUR_FLOWS = 'data'
+LABOUR_FLOWS = 'education'
 # On-the-job search. 'off': only job seekers without a job meet the month's posts. 'pme': each employee aged 17-69 of a
 # firm (own-account workers apart) meets them too, with the PME 2010 share of employees of the employee's Census
 # education level who took a step to get another job in the last 30 days (input/labour_flows_level_2010.csv, flow
@@ -92,7 +92,7 @@ CONSTRUCTION_OFFER = 'month'
 # (Firm.wage_base), nothing in a month when it is not positive. 'trailing': the labour share of the mean value added
 # after land over the last CONSTRUCTION_ACC_CASH_FLOW months, negative months included, at least zero; the offer
 # follows it.
-CONSTRUCTION_PAY = 'month'
+CONSTRUCTION_PAY = 'trailing'
 # Firms that pay no wages for this many consecutive months fire one worker per adjustment (0 = off).
 # Tolerates short revenue droughts from erratic, small-sample demand; sheds staff only when they persist.
 FIRE_UNPAID_MONTHS = 3
@@ -107,7 +107,7 @@ FIRM_CAPITAL_MONTHS = 3
 # With FIRM_CAPITAL_MONTHS > 0: True, the monthly payout leaves a firm with no staff (an entrant before its first hire,
 # or a firm that lost its staff) the buffer of its sector's median staffed firm, the capital an entrant receives.
 # False: its buffer is zero, so the payout takes all its cash.
-UNSTAFFED_BUFFER = False
+UNSTAFFED_BUFFER = True
 # With FIRM_CAPITAL_MONTHS > 0: a construction firm's capital in months of its cost, and at least one median project
 # (land plus the wages it advances before the first sale). Builders have no production credit and a 2-3 year project
 # cycle, so they hold more than other firms. Their land purchases are recovered from revenue before wages over
@@ -123,7 +123,7 @@ FIRM_EXIT_MONTHS = 6
 # household money that HOUSEHOLD_MARKET 'municipality' sent outside a municipality with no stocked firm of the
 # sector), Government and Construction excluded; region within the municipality as 'rais'. With no unserved demand
 # the month follows 'rais'.
-FIRM_ENTRY = 'rais'
+FIRM_ENTRY = 'unserved'
 # Builders' output. Other private firms top their stock up to last month's sold plus refused quantity times
 # (1 + INVENTORY_TARGET_RATIO), and to at least INVENTORY_TARGET_RATIO x capacity, within capacity, and shed the
 # workers whose capacity exceeds that need, at most half their staff. 'pipeline': builders produce at capacity and hire and shed on their house pipeline
@@ -141,7 +141,7 @@ SECTOR_SHARES = 'ibge12'
 # municipality gets the ACP mix. 'municipality': each municipality's deck keeps the ACP count by sector and the
 # municipality's firm count, fitted to Census 2010 employees by municipality of work and sector
 # (input/sector_employees_municipality.csv, world/generator.py municipal_decks). Firms entering later keep the ACP shares.
-SECTOR_DECK = 'acp'
+SECTOR_DECK = 'municipality'
 # Firms refill workers lost to natural separation or death (one post each) unless shrinking. False = off.
 REPLACE_SEPARATIONS = True
 # Growing firms post the vacancies their production plan needs (gap between sales plus stock target and current
@@ -240,7 +240,7 @@ HIRING_RULE = 'score'
 # COMMUTE_ACCEPTANCE. 'gravity': each posting draws its seekers without replacement with weight
 # exp(-HIRING_TIME_DECAY x minutes + HIRING_MUNICIPALITY_WEIGHT x [seeker lives in the firm's municipality]), minutes
 # by car for car owners, with no commute term in the score and no acceptance draw; needs a travel-time matrix.
-HIRING_SAMPLE = 'metro'
+HIRING_SAMPLE = 'gravity'
 # Per minute and the log weight of the firm's own municipality, by ACP ('default': the others), for HIRING_SAMPLE
 # 'gravity': doubly constrained gravity model of Census 2022 home-work flows (commuters returning daily, minutes under
 # TRANSPORT_BASE 'census2022'), private/analysis/enmu/census2022_work_choice.py. Manaus is one municipality and takes
@@ -265,11 +265,11 @@ HIRING_SAMPLE_DECAY = 1.0
 # share of Census 2010 employees with or without carteira by place of work, public administration left out
 # (input/census_jobs_workplace_2010.csv), of the firm jobs to fill, split equally among the municipality's firms
 # (world/startup_jobs.py). 'off': every such firm posts one vacancy a round until the unemployment target.
-STARTUP_JOBS = 'off'
+STARTUP_JOBS = 'census'
 # 'census': a municipality whose share of the start-up firms (RAIS 2010 establishments by weighting area x
 # PERCENTAGE_ACTUAL_POP) falls short of its share of the same Census 2010 employees gets the missing firms, spread over
 # its weighting areas by population, sectors other than Government by the ACP shares (world/startup_jobs.py). 'rais': RAIS counts only.
-STARTUP_FIRMS = 'rais'
+STARTUP_FIRMS = 'census'
 
 # Reduction size in case of eco innovation success: multiplies firm parameters
 ENVIRONMENTAL_EFFICIENCY_STEP = .99
@@ -306,13 +306,13 @@ POLICY_MCMV = True
 # MCMV Faixa 1 allocation. 'municipal': each municipality's pot buys new units for sale in the municipality for its
 # own poorest renters. 'metro': the municipalities' top-ups go into one ACP pot that buys the cheapest new units for
 # sale anywhere in the ACP for the ACP's poorest renters.
-MCMV_ALLOCATION = 'municipal'
+MCMV_ALLOCATION = 'metro'
 # MCMV_COMMISSION (needs MCMV_ALLOCATION 'metro'): instead of buying units for sale, the metro pot commissions
 # quality-1 units from construction firms at the ACP's FAR price per unit of the year (input/mcmv_ceiling.csv), one
 # contract per firm a month while its uncommitted money covers one, and hands each finished unit to the ACP's poorest
 # renter. The works cost of a commissioned unit is scaled by the state Sinapi over IPCA of the year
 # (input/sinapi_ipca.csv).
-MCMV_COMMISSION = False
+MCMV_COMMISSION = True
 OGU_INVESTMENT = {'otimista': .25,
                   'tendencial': .09,
                   'pessimista': .04}
@@ -379,7 +379,8 @@ TRANSPORT_SCHEDULE = None
 # None: input/transport/travel_times_<ACP>.parquet or the partner file. 'trips' or 'area': the ENMU zone matrices (2054,
 # morning peak) converted to PS3 regions with that weighting, states base, padrao, otimizado and car
 # (tools/transport/partner_matrix.py, private files).
-TRANSPORT_WEIGHTS = None
+# Where the processing ACPs have no matrix of these weights, the settings that read minutes fall back (Simulation.data_fallbacks)
+TRANSPORT_WEIGHTS = 'trips'
 # The state TRANSPORT_TIME switches to and a TRANSPORT_SCHEDULE phi blends toward: 'nec' in the DF partner file,
 # 'padrao' or 'otimizado' in the ENMU zone matrices.
 TRANSPORT_FUTURE = 'nec'
@@ -388,7 +389,7 @@ TRANSPORT_FUTURE = 'nec'
 # auxiliary/commute_acceptance.py, world/transport.CommuteAcceptance). 'census2022': T50 and T_SCALE per ACP and mode,
 # fitted to the Census 2022 bands of private-vehicle and of transit commuters (input/commute_acceptance_2022.csv).
 # Both need TRANSPORT_WEIGHTS. 'off': every offer is accepted.
-COMMUTE_ACCEPTANCE = 'off'
+COMMUTE_ACCEPTANCE = 'census2022'
 # 'census': car minutes of the ENMU zone matrices (state 'car', free flow) times the ACP's congestion factor, which
 # makes the car-to-transit time ratio that of the Census 2022 commutes (input/car_congestion_2022.csv,
 # auxiliary/car_congestion.py). 'off': free flow.
@@ -399,12 +400,12 @@ CAR_CONGESTION = 'census'
 # partner networks set the change between states and the Census the base level. CAR_CONGESTION is then unused, and
 # COMMUTE_ACCEPTANCE 'census2022' reads its curves fitted on these minutes (input/commute_acceptance_2022_census_base.csv).
 # 'partner': the matrices as delivered.
-TRANSPORT_BASE = 'partner'
+TRANSPORT_BASE = 'census2022'
 # 'logit': buyers and renters choose among the houses they can pay for by housing-service value minus the family's
 # commuting time cost plus a Gumbel draw, settled renters move only to a house of higher value, and the time cost as a
 # share of income adds to the need to enter the housing market (world/location.py). Needs a travel-time matrix.
 # 'off': buyers take the most expensive house they can pay for, renters a random one in budget.
-LOCATION_CHOICE = 'off'
+LOCATION_CHOICE = 'logit'
 # Scale of the Gumbel draw as a share of the mean monthly price x rent ratio of the family's sample. 0: no draw
 LOCATION_CHOICE_SCALE = 0.0
 # Housing-service value in the location choice. 'price': the house price. 'intrinsic': the price before the
@@ -415,11 +416,11 @@ LOCATION_VALUE = 'intrinsic'
 VOT_WAGE_SHARE = 0.5
 # 'region': house prices respond to their region's vacancy, shrunk toward the municipality's by empirical Bayes
 # (world/location.regional_vacancy). 'acp': the vacancy of all houses in the run.
-VACANCY_SCOPE = 'acp'
+VACANCY_SCOPE = 'region'
 # 'region': a builder values a project in a region at that region's vacancy (world/location.regional_vacancy, last
 # month's), the same vacancy factor house prices use under VACANCY_SCOPE 'region'. 'acp': at the vacancy of all houses.
 # The chance of planning at all follows the vacancy of all houses either way.
-BUILD_VACANCY_SCOPE = 'acp'
+BUILD_VACANCY_SCOPE = 'region'
 # LOANS ##############################################################################
 # Maximum age of borrower at the end of the contract
 MAX_LOAN_AGE = 70
@@ -479,7 +480,7 @@ HOUSING_PURCHASE = 'occupy'
 # (Filatova et al. 2009): in rounds, each buyer bids on its preferred house and each house goes to its highest bid,
 # priced as now at (ask + bid) / 2; bids are capped at the ask x (1 + ε), ε = (buyers - houses) / (buyers + houses) of
 # the submarket, at least zero, in place of CAPPED_TOP_VALUE (markets/housing.py)
-HOUSING_BIDDING = 'off'
+HOUSING_BIDDING = 'filatova'
 # 'sample': a buyer draws 3 x SIZE_MARKET houses at random from its submarket and its means are savings plus its
 # largest loan. 'means': its means with a loan are at most savings / (1 - its loan-to-value cap), and it draws the
 # houses from those it can bid on (not occupied, within its means) (markets/housing.py terms, reachable)
@@ -511,7 +512,7 @@ INITIAL_RENTAL_PRICE = 0.002
 # 'census_ap': the same ACP level, divided among its areas (APs) in proportion to each area's Census mean rent,
 # shrunk toward its municipality's, over its expected quality x index (world/house_values.py). Land then takes the
 # area's value above the ACP level (House.land_cost)
-RENT_LEVEL = 'census'
+RENT_LEVEL = 'census_ap'
 # House values: rents keep the level of INITIAL_RENTAL_PRICE x size x quality x region index; prices are rent x 12 /
 # RENTAL_YIELD, the FipeZAP 2010 national gross rental yield; builders' cost is size x the Sinapi 2010 cost per m² of
 # the state (input/sinapi_2010.csv) x the CUB/m² 2010 ratio of the quality's finish standard to the normal one
@@ -706,7 +707,7 @@ QUALIFICATION_SCORE = 'minmax'
 # each ACP's odds scaled so that the mean over the ten deciles is the private-vehicle share of the Census 2022
 # motorised commuters (input/private_use_2022.csv, auxiliary/private_use_2022.py). 'deciles': job candidates with a
 # wage draw from WAGE_TO_CAR_OWNERSHIP_QUANTILES at each search, the others own none.
-CAR_OWNERSHIP = 'census'
+CAR_OWNERSHIP = 'census2022'
 # Car ownership by wage decile of the paid workers in a half sample of agents
 WAGE_TO_CAR_OWNERSHIP_QUANTILES = [
     0.1174,
@@ -732,7 +733,7 @@ PUBLIC_TRANSIT_COST = .05
 # gross wage times SALARY_SHARE (TAX_RATES 'data'), the gross wage otherwise. Each region's fares
 # buy from every Transport seller with stock, pro rata to the value of its stock. The hiring score penalises commute
 # time (or distance) alike for car owners and transit commuters.
-TRANSPORT_MONEY = 'distance'
+TRANSPORT_MONEY = 'fare'
 # The monthly bill of 50 transit fares as a share of the mean salary of the employed (TRANSPORT_MONEY 'fare'). 0.06 is
 # ENMU's Rede Base for the RIDE-DF and 0.033 its Cenário Otimizado.
 FARE_INCOME_SHARE = 0.06

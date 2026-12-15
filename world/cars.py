@@ -16,6 +16,11 @@ import pandas as pd
 CARS = {'census': 'input/car_ownership_2010.csv', 'census2022': 'input/private_use_2022.csv'}
 
 
+def cars_covered(acps, source='census'):
+    """Whether the table of CAR_OWNERSHIP `source` has rows for every ACP of `acps`"""
+    return set(acps) <= set(pd.read_csv(CARS[source], sep=';', usecols=['acp']).acp)
+
+
 class CarOwnership:
     def __init__(self, acps, seed, source='census'):
         path = CARS[source]

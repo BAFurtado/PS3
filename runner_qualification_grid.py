@@ -1,6 +1,6 @@
 """
 CB_QUALIFICATION grid under QUALIFICATION_SCORE 'log': alpha = 0, 0.1, 0.2, 0.35, 0.5, paired by seed, on the ENMU base
-(runner_enmu.COMMON, LABOUR_FLOWS 'education', TRANSPORT_WEIGHTS trips, base network all through), 2010-2015, Goiania
+(code defaults, TRANSPORT_WEIGHTS trips, base network all through), 2010-2015, Goiania
 and Fortaleza, seeds SEED + i. Saved: stats, regional, houses, agents and firms parquet every January, sales.csv.
 
 alpha is the value with the smallest mean sector distance: over the Januaries 2013-2015, the total variation distance
