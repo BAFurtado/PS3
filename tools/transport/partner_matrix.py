@@ -1,11 +1,11 @@
 """ENMU partner matrices (2054, morning peak, public transport minutes) from traffic zones to PS3 regions.
 
-Input: input/bndes/matrizes (the partners' zip, private, not in git), one '... v2.xlsx' per region with the zone
-system. Each PS3 region (tools/transport/regions.py, its urban part) is cut by the zones. A piece weighs, within its
-region, by its area ('area') or by its share of the zone's area times the zone's trips ('trips': trips produced on
-the origin side, attracted on the destination side, TI + TPC, Cenário Padrão). The region-to-region time is the
-weighted mean of zone-to-zone times over the zone pairs that have a time. 9999 and zero times off the diagonal count
-as missing.
+Input: input/bndes/matrizes (the partners' zip, private, not in git), one workbook per region (the latest version,
+'... v3.xlsx', then '... v2.xlsx', then any) with the zone system. Each PS3 region (tools/transport/regions.py, its
+urban part) is cut by the zones. A piece weighs, within its region, by its area ('area') or by its share of the
+zone's area times the zone's trips ('trips': trips produced on the origin side, attracted on the destination side,
+TI + TPC, Cenário Padrão). The region-to-region time is the weighted mean of zone-to-zone times over the zone pairs
+that have a time. 9999 and zero times count as missing, a zone to itself included.
 
 A pair still without a time takes the time of the reverse pair, and failing that the car time (input/transport/car,
 tools/transport/car_skim.py) times the ACP's median ratio of transit to car minutes over pairs with both. State 'car'
@@ -35,6 +35,7 @@ COLUMNS = ['o', 'd', 'ti_p', 'ti_o', 'tpc_p', 'tpc_o', 'base', 'padrao', 'otimiz
 ZONES = {'BRASILIA': ('01', 'input/bndes/SIG_RIDEDF/SG_MACROZONA_G1BRA.gpkg', 'CodigoMacrozona'),
          'FORTALEZA': ('06', 'Zoneamento_RMF.shp', 'NAME'),
          'BAIXADA SANTISTA': ('07', 'Zoneamento_RMBS.shp', 'ZONA_ID'),
+         'CURITIBA': ('18', 'Zoneamento_RMC.shp', 'ZONA_ID'),
          'GOIANIA': ('13', 'Zoneamento_RMG.shp', 'ZONA_ID'),
          'MANAUS': ('17', 'Zoneamento_RMM.shp', 'ZONA_ID'),
          'TERESINA': ('19', 'ZONAS_RIDE_TERESINA.shp', 'ZONA_ID')}
@@ -42,8 +43,8 @@ ZONES = {'BRASILIA': ('01', 'input/bndes/SIG_RIDEDF/SG_MACROZONA_G1BRA.gpkg', 'C
 
 def read_matrix(prefix):
     folder = glob.glob(os.path.join(SRC, prefix + ' *'))[0]
-    files = sorted(glob.glob(folder + '/**/*v2.xlsx', recursive=True)) or \
-        sorted(glob.glob(folder + '/**/*.xlsx', recursive=True))
+    files = next(f for f in (sorted(glob.glob(folder + '/**/' + p, recursive=True))
+                             for p in ('*v3.xlsx', '*v2.xlsx', '*.xlsx')) if f)
     m = pd.read_excel(files[0], header=None)
     first = next(i for i in range(6) if pd.notna(pd.to_numeric(m.iat[i, 0], errors='coerce')))
     m = m.iloc[first:, :9].apply(pd.to_numeric, errors='coerce')
@@ -51,7 +52,7 @@ def read_matrix(prefix):
     m = m.dropna(subset=['o', 'd'])
     m[['o', 'd']] = m[['o', 'd']].astype(int)
     for s in STATES:
-        bad = (m[s] >= 9999) | ((m[s] <= 0) & (m.o != m.d)) | (m[s] < 0)
+        bad = (m[s] >= 9999) | (m[s] <= 0)
         m.loc[bad, s] = np.nan
     return m, folder
 
