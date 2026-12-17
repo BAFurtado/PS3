@@ -14,8 +14,13 @@ import glob
 import pandas as pd
 import requests
 
-REGIONS = {'RIDEDF': 'BRASILIA', 'RMF': 'FORTALEZA', 'RMG': 'GOIANIA', 'RMM': 'MANAUS', 'RMBS': 'BAIXADA SANTISTA',
-           'RIDEGT': 'TERESINA'}
+# Region name in the project bank -> ACP (the 'Sigla RM' code is shared: RMF Fortaleza and Florianopolis, RMM Manaus and
+# Maceio, RMC Curitiba and Campinas)
+REGIONS = {'RIDE Distrito Federal': 'BRASILIA', 'RM Fortaleza': 'FORTALEZA', 'RM Goiânia': 'GOIANIA',
+           'RM Manaus': 'MANAUS', 'RM Baixada Santista': 'BAIXADA SANTISTA', 'RIDE Teresina': 'TERESINA',
+           'RM Curitiba': 'CURITIBA', 'RM Grande Vitória': 'VITORIA', 'RM Porto Alegre': 'PORTO ALEGRE',
+           'RM Florianópolis': 'FLORIANOPOLIS', 'RM Belém': 'BELEM'}
+NAME = 'Região Metropolitana'
 INFRA = 'Valor nominal do ciclo inicial dos investimentos em infraestrutura'
 FARE = 'Tarifa pública média predominante'
 OUT = 'input/enmu_investment.csv'
@@ -35,13 +40,14 @@ def gdp_2023(codes):
 
 if __name__ == '__main__':
     t = pd.read_csv(sorted(glob.glob('input/bndes/ProjetosSIG_*.csv'))[-1], sep=';', encoding='utf-8-sig', decimal=',')
-    t = t[t['Sigla RM'].isin(REGIONS)]
+    t = t[t[NAME].isin(REGIONS)]
     t[INFRA], t[FARE] = number(t[INFRA]), number(t[FARE])
     muns = pd.read_csv('input/ACPs_MUN_CODES.csv', sep=';')
     rows = []
-    for code, acp in REGIONS.items():
-        p, o = (t[(t['Sigla RM'] == code) & (t['Cenário'] == s)] for s in ('Padrão', 'Otimizado'))
-        rows.append({'acp': acp, 'enmu_region': code, 'projects': len(p), 'infra_capex': round(p[INFRA].sum(), 2),
+    for region, acp in REGIONS.items():
+        p, o = (t[(t[NAME] == region) & (t['Cenário'] == s)] for s in ('Padrão', 'Otimizado'))
+        rows.append({'acp': acp, 'enmu_region': p['Sigla RM'].iloc[0], 'projects': len(p),
+                     'infra_capex': round(p[INFRA].sum(), 2),
                      'gdp_2023': round(gdp_2023(muns[muns.ACPs == acp].cod_mun.unique()), 2),
                      'fare_padrao': p[FARE].median(), 'fare_otimizado': o[FARE].median()})
     out = pd.DataFrame(rows)
