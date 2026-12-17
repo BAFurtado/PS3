@@ -21,7 +21,8 @@ DEPARTURE = datetime.datetime(2026, 11, 11, 7, 0)
 MAX_TIME = datetime.timedelta(minutes=240)
 BUFFER_KM = 10
 GEOFABRIK = {'BRASILIA': 'centro-oeste', 'GOIANIA': 'centro-oeste', 'SALVADOR': 'nordeste', 'FORTALEZA': 'nordeste',
-             'TERESINA': 'nordeste', 'MANAUS': 'norte', 'BAIXADA SANTISTA': 'sudeste', 'CURITIBA': 'sul'}
+             'TERESINA': 'nordeste', 'MANAUS': 'norte', 'BAIXADA SANTISTA': 'sudeste', 'CURITIBA': 'sul',
+             'VITORIA': 'sudeste', 'PORTO ALEGRE': 'sul', 'FLORIANOPOLIS': 'sul', 'BELEM': 'norte'}
 
 
 def name(acp):

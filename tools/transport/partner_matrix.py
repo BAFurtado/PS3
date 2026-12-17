@@ -38,7 +38,11 @@ ZONES = {'BRASILIA': ('01', 'input/bndes/SIG_RIDEDF/SG_MACROZONA_G1BRA.gpkg', 'C
          'CURITIBA': ('18', 'Zoneamento_RMC.shp', 'ZONA_ID'),
          'GOIANIA': ('13', 'Zoneamento_RMG.shp', 'ZONA_ID'),
          'MANAUS': ('17', 'Zoneamento_RMM.shp', 'ZONA_ID'),
-         'TERESINA': ('19', 'ZONAS_RIDE_TERESINA.shp', 'ZONA_ID')}
+         'TERESINA': ('19', 'ZONAS_RIDE_TERESINA.shp', 'ZONA_ID'),
+         'VITORIA': ('04', 'SG_MACROZONA_G2VIT.gpkg', 'CodigoMacrozona'),
+         'PORTO ALEGRE': ('05', 'SG_MACROZONA_G2POR.gpkg', 'CodigoMacrozona'),
+         'FLORIANOPOLIS': ('12', 'SG_MACROZONA_G3FLO.gpkg', 'CodigoMacrozona'),
+         'BELEM': ('16', 'SG_VIAGENSPOP_G4BEL.gpkg', 'Zona')}
 
 
 def read_matrix(prefix):
