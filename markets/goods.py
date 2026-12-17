@@ -1,8 +1,11 @@
+import datetime
 import os
 
 import numpy as np
 import pandas as pd
 from collections import defaultdict
+
+from world.population import area_target_population
 
 # This is Table 14--Matriz dos coeficientes tecnicos intersetoriais D.Bn 2015 from IBGE
 # technical_matrix = pd.read_csv('input/technical_matrix.csv')
@@ -428,6 +431,16 @@ class External:
         s = self.national_gdp
         return float(s.loc[min(max(year, s.index.min()), s.index.max())])
 
+    def export_index(self, year):
+        """The national real GDP index of `year` (national_index). EXPORTS_AFTER_DATA 'population': after the last
+        published year, the last published value times the area's target population on 1 January of `year` over its
+        value on 1 January of the last published year (world/population.py area_target_population)"""
+        last = int(self.national_gdp.index.max())
+        if year <= last or self.sim.PARAMS.get('EXPORTS_AFTER_DATA', 'hold') != 'population':
+            return self.national_index(year)
+        return (self.national_index(last) * area_target_population(self.sim, datetime.date(year, 1, 1))
+                / area_target_population(self.sim, datetime.date(last, 1, 1)))
+
     @staticmethod
     def sector_price(firms):
         """Stock-weighted mean price over the stocked firms, or the mean over all firms when none has stock"""
@@ -534,7 +547,7 @@ class External:
         if self.trade_exports is None:
             self.trade_base()
         self.rebase_trade()
-        growth = self.national_index(self.sim.clock.year) / self.trade_base_index
+        growth = self.export_index(self.sim.clock.year) / self.trade_base_index
         by_sector = defaultdict(list)
         for f in self.sim.firms.values():
             by_sector[f.sector].append(f)

@@ -768,6 +768,10 @@ TRADABLE_SECTORS = ['Agriculture', 'Mining', 'Manufacturing']
 # (price / P_imp) ** -EXPORTS_PRICE_ELASTICITY, and bought from every stocked firm of the sector by stock value.
 # Construction and Government: s_i = TRADE_POTENTIAL[i], no exports. Written to trade_base.csv.
 EXPORTS_PRICE_ELASTICITY = 1.0
+# Exports after the last year of input/national_real_gdp.csv. 'hold': the index stays at its last value. 'population':
+# the last value times the growth of the area's target population (the 2010-2022 Census growth of each municipality)
+# since 1 January of that year, so exports per resident of the target stay at their last-year level.
+EXPORTS_AFTER_DATA = 'population'
 # Local output in the trade base. 'firms': the firms' staff capacity. 'market': the firms' staff capacity over 1 - the
 # own-account pool's part of a purchase of the product (Construction and Government: the firms'), or plus the pool's
 # output under OWN_ACCOUNT_POOL 'census', since every buyer pays the pool its part first.

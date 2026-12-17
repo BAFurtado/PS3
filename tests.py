@@ -1181,6 +1181,28 @@ check("TRADE_BASE_OUTPUT 'market': trade-base output is the firms' capacity over
       _io_mkt_ok, f"\n{_io_mkt.round(3).to_string()}")
 check("TRADE_BASE_OUTPUT 'market' with OWN_ACCOUNT_POOL 'census': trade-base output is the firms' capacity plus the "
       "pool's output", _io_cen_ok, f"\n{_io_cen.round(3).to_string()}")
+# EXPORTS_AFTER_DATA: the national index up to its last year; after it 'hold' keeps the last value and 'population'
+# multiplies it by the growth of the area's target population since 1 January of the last year
+import datetime  # noqa: E402
+_ea = SimpleNamespace(national_gdp=pd.Series({2010: 1.0, 2011: 1.1, 2012: 1.2}),
+                      sim=SimpleNamespace(PARAMS={'STARTING_DAY': datetime.date(2010, 1, 1)},
+                                          pop_start={'A': 100.0, 'B': 50.0}, pop_growth={'A': 1.02, 'B': 1.0}))
+_ea.national_index = lambda year: External.national_index(_ea, year)
+
+
+def _ea_years(day):
+    return (day - datetime.date(2010, 1, 1)).days / 365.25
+
+
+_ea_pop = {y: 100.0 * 1.02 ** _ea_years(datetime.date(y, 1, 1)) + 50.0 for y in (2012, 2015)}
+_ea_hold = [External.export_index(_ea, y) for y in (2011, 2012, 2015)]
+_ea.sim.PARAMS['EXPORTS_AFTER_DATA'] = 'population'
+_ea_pop_idx = [External.export_index(_ea, y) for y in (2011, 2012, 2015)]
+check("EXPORTS_AFTER_DATA: 'hold' keeps the last national index, 'population' grows it with the area's target "
+      "population after the last year",
+      np.allclose(_ea_hold, [1.1, 1.2, 1.2])
+      and np.allclose(_ea_pop_idx, [1.1, 1.2, 1.2 * _ea_pop[2015] / _ea_pop[2012]]) and _ea_pop_idx[2] > 1.2,
+      f"hold {_ea_hold}, population {_ea_pop_idx}")
 for _f in sim.firms.values():
     _f.last_capacity = _cap_saved[_f.id]
 check("Interregional trade: national coefficients split by the local share; month-1 base sets shares and "

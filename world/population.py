@@ -135,6 +135,12 @@ def target_population(sim, mun_code):
     return sim.pop_start[mun_code] * sim.pop_growth[mun_code] ** years
 
 
+def area_target_population(sim, day):
+    """The sum over municipalities of the start population x the 2010-2022 Census growth to `day`"""
+    years = (day - sim.PARAMS['STARTING_DAY']).days / 365.25
+    return sum(pop * sim.pop_growth[mun] ** years for mun, pop in sim.pop_start.items())
+
+
 def migrant_income(sim):
     """MIGRANT_INCOME 'census2022': the permanent income per member aged 10+ of each municipality's immigrant families,
     its residents' mean times the Census ratio of arrivals from outside the area to stayers (1 where it has none)"""
