@@ -1,5 +1,6 @@
 """
-ENMU networks in six areas, 2010-2040: Brasilia, Fortaleza, Goiania, Manaus, Baixada Santista and Teresina. Every run
+ENMU networks in eleven areas, 2010-2040: Porto Alegre, Brasilia, Fortaleza, Curitiba, Belem, Goiania, Manaus, Vitoria,
+Baixada Santista, Teresina and Florianopolis. Every run
 starts on the Rede Base of the ENMU zone matrices (2054, morning peak, tools/transport/partner_matrix.py). Scenarios:
     base        Rede Base for the whole run (the reference)
     padrao      the Rede Futura, Cenario Padrao, phased in from START
@@ -18,16 +19,18 @@ Modes (cwd = repository root):
     python runner_enmu.py teste CPUS             Teresina, the six scenarios, seed 0, 2 years, networks from
                                                  2011-01, then the check
     python runner_enmu.py lote CPUS [OPTIONS]    the batch; rerun the same command to resume (finished runs skipped)
-        cities=A,B     a comma-separated list of the six areas (default all)
+        cities=A,B     a comma-separated list of the areas (default all)
         part=K/N       the K-th of N contiguous slices of the queue (default 1/1)
         seeds=N        the first N seeds only (default 10)
         area=0         without the area-weights scenarios of Teresina
         acceptance=X   COMMUTE_ACCEPTANCE X in every run (default census2022), output in output/enmu2026_rede_X,
                        or output/enmu2026_rede for off
+        out=DIR        output folder instead (finished runs in it are skipped, so a new batch needs a new folder)
         save=A,B       the parquet files saved every January from START: agents, family, house, firms (firms
                        also writes construction), or none (default agents,family,house,firms); stats and regional
                        always
-    python runner_enmu.py conferir [acceptance=X]   finished runs, identity with the reference before START-01
+    python runner_enmu.py conferir [acceptance=X] [out=DIR]   finished runs, identity with the reference before
+                                                              START-01
 
 Output: output/enmu2026_rede_census2022/<scenario>/<CITY>/<i>/; queue manifest and log in
 output/enmu2026_rede_census2022/queue_<K>of<N>/.
@@ -50,7 +53,8 @@ OUTPUT = 'output/enmu2026_rede'
 START = 2024
 YEARS = 14
 # Largest first within each seed
-CITIES = ['BRASILIA', 'FORTALEZA', 'GOIANIA', 'MANAUS', 'BAIXADA SANTISTA', 'TERESINA']
+CITIES = ['PORTO ALEGRE', 'BRASILIA', 'FORTALEZA', 'CURITIBA', 'BELEM', 'GOIANIA', 'MANAUS', 'VITORIA',
+          'BAIXADA SANTISTA', 'TERESINA', 'FLORIANOPOLIS']
 AREA_CITIES = ['TERESINA']
 FUTURES = ['padrao', 'otimizado']
 ACCEPTANCE = 'census2022'
@@ -119,7 +123,7 @@ def check_inputs(cities):
 
 def options(args):
     opts = {'cities': ','.join(CITIES), 'part': '1/1', 'seeds': str(R.RUNS), 'area': '1', 'acceptance': ACCEPTANCE,
-            'save': ','.join(SAVE_DEFAULT)}
+            'save': ','.join(SAVE_DEFAULT), 'out': ''}
     for a in args:
         key, sep, v = a.partition('=')
         if not sep or key not in opts:
@@ -137,7 +141,9 @@ def options(args):
     return opts
 
 
-def root_of(acceptance):
+def root_of(acceptance, out=''):
+    if out:
+        return out
     return OUTPUT if acceptance == 'off' else '{}_{}'.format(OUTPUT, acceptance)
 
 
@@ -187,7 +193,8 @@ if __name__ == '__main__':
     mode = sys.argv[1] if len(sys.argv) > 1 else ''
     if mode == 'conferir':
         add_scenarios()
-        R.conferir(root_of(options(sys.argv[2:])['acceptance']), datetime.date(START, 1, 1))
+        o = options(sys.argv[2:])
+        R.conferir(root_of(o['acceptance'], o['out']), datetime.date(START, 1, 1))
     elif mode == 'teste' and len(sys.argv) == 3:
         root = OUTPUT + '_teste'
         names = add_scenarios()
@@ -202,7 +209,7 @@ if __name__ == '__main__':
         R.conf.RUN['SAVE_DATA'] = o['save']
         names = add_scenarios()
         check_inputs(o['cities'])
-        root = root_of(o['acceptance'])
+        root = root_of(o['acceptance'], o['out'])
         items = queue(names, o['cities'], list(range(o['seeds'])), o['area'])
         # Contiguous slices of the queue, sizes differing by at most one
         items = items[(o['k'] - 1) * len(items) // o['n']:o['k'] * len(items) // o['n']]
