@@ -370,11 +370,14 @@ class Simulation:
         # TRANSPORT_MONEY 'fare': the monthly fare bill (set_fare_bill), None otherwise
         self.fare_mode = self.PARAMS.get('TRANSPORT_MONEY', 'distance') == 'fare'
         Firm.fare_bill = 0.0 if self.fare_mode else None
-        # FARE_SUBSIDY 'gap': the bill at FARE_INCOME_SHARE less the bill in force (set_fare_bill)
+        # FARE_SUBSIDY: the bill at FARE_INCOME_SHARE less the bill in force (set_fare_bill)
         self.fare_gap = 0.0
-        self.fare_subsidy = self.PARAMS.get('FARE_SUBSIDY', 'off') == 'gap'
+        subsidy = self.PARAMS.get('FARE_SUBSIDY', 'off')
+        if subsidy not in ('off', 'gap', 'external'):
+            raise ValueError("FARE_SUBSIDY is 'off', 'gap' or 'external', not {!r}".format(subsidy))
+        self.fare_subsidy = subsidy != 'off'
         if self.fare_subsidy and not (self.fare_mode and self.PARAMS.get('GOV_REVISED', False)):
-            raise ValueError("FARE_SUBSIDY 'gap' needs TRANSPORT_MONEY 'fare' and GOV_REVISED")
+            raise ValueError("FARE_SUBSIDY needs TRANSPORT_MONEY 'fare' and GOV_REVISED")
         # CAR_OWNERSHIP 'census': car status by ACP and wage decile, Census 2010 (world/cars.py); 'census2022': that
         # table at the Census 2022 private-vehicle share of commuters; 'deciles' draws it from
         # WAGE_TO_CAR_OWNERSHIP_QUANTILES for job candidates with a wage
@@ -606,7 +609,8 @@ class Simulation:
     def pay_fare_subsidy(self):
         """FARE_SUBSIDY 'gap': for each agent without a private vehicle paid a wage this month (firm employee or
         own-account worker), fare_gap goes into its home region's transport treasure and is owed by the home
-        municipality's public investment (Funds.charge_fare_subsidy)"""
+        municipality's public investment (Funds.charge_fare_subsidy). FARE_SUBSIDY 'external': the same, paid from
+        outside the ACP"""
         self.funds.fare_subsidy_month = self.funds.fare_subsidy_external_month = 0.0
         if self.fare_gap <= 0:
             return

@@ -743,7 +743,8 @@ FARE_INCOME_SHARE_FUTURE = None
 # Operating subsidy of a lower fare (TRANSPORT_MONEY 'fare', GOV_REVISED). 'off', or 'gap': each month, for every
 # transit commuter paid that month, the bill at FARE_INCOME_SHARE less the bill in force goes into the commuter's home
 # region's transport treasure and comes out of the home municipality's public investment at that month's settlement.
-# What the investment cannot pay comes from outside the ACP (public_transfers).
+# What the investment cannot pay comes from outside the ACP (public_transfers). 'external': the same subsidy, all of it
+# from outside the ACP, and the public investment stays whole.
 FARE_SUBSIDY = 'off'
 # None, or [first year, last year, share]: in each month of those years, share percent of the month's GDP of the run's
 # municipalities comes in from outside the ACP and buys production from the ACP's construction firms

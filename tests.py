@@ -2426,7 +2426,7 @@ check("FARE_SUBSIDY 'gap': fare_gap per transit commuter paid, into the home reg
 # money; what the investment cannot pay comes from outside the ACP
 from world.funds import Funds as _FSFunds
 _fsf = SimpleNamespace(fare_subsidy_due=_fs_dd(float), external_public_funding=0.0, fare_subsidy_external_month=0.0,
-                       sim=SimpleNamespace(ledger=_fs_dd(float)))
+                       sim=SimpleNamespace(ledger=_fs_dd(float), PARAMS={'FARE_SUBSIDY': 'gap'}))
 _fsf.external_fare_subsidy = lambda amount: _FSFunds.external_fare_subsidy(_fsf, amount)
 _fsf_reg = {r: SimpleNamespace(applied=0.0) for r in ('1111111001', '1111111002', '2222222001')}
 for _fs_r in _fsf_reg.values():
@@ -2441,6 +2441,16 @@ check("FARE_SUBSIDY 'gap': public investment falls by the subsidy owed; the shor
       and _fsf.sim.ledger['public_transfers'] == 2.0 and _fsf.fare_subsidy_external_month == 2.0
       and not _fsf.fare_subsidy_due,
       f"investment {_fsf_i1}, {_fsf_i2}, {_fsf_i3}, external {_fsf.external_public_funding}")
+
+# FARE_SUBSIDY 'external': the whole subsidy comes from outside the ACP and the public investment stays whole
+_fsf.sim.PARAMS['FARE_SUBSIDY'] = 'external'
+_fsf.fare_subsidy_due['1111111'] = 4.0
+_fsf_i4 = _FSFunds.charge_fare_subsidy(_fsf, '1111111', ['1111111001', '1111111002'], 10.0, _fsf_reg)
+check("FARE_SUBSIDY 'external': public investment unchanged, the subsidy comes from outside",
+      _fsf_i4 == 10.0 and _fsf_reg['1111111001'].applied == -2.0 and _fsf.external_public_funding == 6.0
+      and _fsf.sim.ledger['public_transfers'] == 6.0 and _fsf.fare_subsidy_external_month == 6.0
+      and not _fsf.fare_subsidy_due,
+      f"investment {_fsf_i4}, external {_fsf.external_public_funding}")
 
 # PUBLIC_WORKS: the month's share of GDP comes in, buys idle production at the firm's price, the rest stays
 from world.funds import Funds as _PWFunds

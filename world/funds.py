@@ -1061,9 +1061,12 @@ class Funds:
     def charge_fare_subsidy(self, mun, ids, investment, regions):
         """FARE_SUBSIDY 'gap': the subsidy the municipality owes comes out of this settlement's public investment,
         recorded as negative applied money in its regions alike; what the investment cannot pay comes from outside
-        the ACP. Returns the investment left."""
+        the ACP. FARE_SUBSIDY 'external': all of it comes from outside the ACP. Returns the investment left."""
         due = self.fare_subsidy_due.pop(mun, 0.0)
         if due <= 0:
+            return investment
+        if self.sim.PARAMS.get('FARE_SUBSIDY') == 'external':
+            self.external_fare_subsidy(due)
             return investment
         cut = min(due, max(0.0, investment))
         for id in ids:
