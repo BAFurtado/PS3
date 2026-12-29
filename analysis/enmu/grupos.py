@@ -49,8 +49,9 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else 'output/enmu2026_rede_census2022'
 CITIES = sys.argv[2:]
 OUT = os.path.join(ROOT, 'analise')
 WINDOWS = {'2024-30': (2024, 2030), '2031-37': (2031, 2037), '2038-39': (2038, 2039)}
-SCENARIOS = ('base', 'padrao', 'otimizado')
-EFFECTS = {'rede_padrao': 'padrao', 'rede_otimizado': 'otimizado'}
+SCENARIOS = ('base', 'padrao', 'otimizado', 'otimizado_externo')
+EFFECTS = {'rede_padrao': 'padrao', 'rede_otimizado': 'otimizado',
+           'rede_otimizado_externo': 'otimizado_externo'}
 COHORT_YEAR = 2024
 VT_WAGE_SHARE = 0.06  # agents/firm.py
 GROUPS = ['all', 'q1', 'q2', 'q3', 'q4', 'q5', 'car', 'no_car']
@@ -197,7 +198,7 @@ def one(job):
     res = {'base': group_outcomes(base, cohort)}
     pools = {'base': npools}
     inc = []
-    for s in ('padrao', 'otimizado'):
+    for s in SCENARIOS[1:]:
         if s not in dirs:
             continue
         ag, _, pools[s] = load(dirs[s])

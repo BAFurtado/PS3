@@ -5,6 +5,7 @@ starts on the Rede Base of the ENMU zone matrices (2054, morning peak, tools/tra
     base        Rede Base for the whole run (the reference)
     padrao      the Rede Futura, Cenario Padrao, phased in from START
     otimizado   the Rede Futura, Cenario Otimizado, phased in from START, with the Otimizado fare
+    otimizado_externo  otimizado, with the fare subsidy paid from outside the area (only with scenarios=)
 The network moves from Base to the future state in YEARS equal yearly steps from START-01. The Otimizado fare:
 FARE_INCOME_SHARE times the area's ENMU fare ratio Otimizado / Padrao (input/enmu_investment.csv), moving with the
 network, and the home municipality's public investment pays Transport the fare at the Padrao share less the Otimizado
@@ -21,6 +22,7 @@ Modes (cwd = repository root):
     python runner_enmu.py lote CPUS [OPTIONS]    the batch; rerun the same command to resume (finished runs skipped)
         cities=A,B     a comma-separated list of the areas (default all)
         part=K/N       the K-th of N contiguous slices of the queue (default 1/1)
+        scenarios=A,B  a comma-separated list of the scenarios (default base,padrao,otimizado)
         seeds=N        the first N seeds only (default 10)
         area=0         without the area-weights scenarios of Teresina
         acceptance=X   COMMUTE_ACCEPTANCE X in every run (default census2022), output in output/enmu2026_rede_X,
@@ -29,6 +31,9 @@ Modes (cwd = repository root):
         save=A,B       the parquet files saved every January from START: agents, family, house, firms (firms
                        also writes construction), or none (default agents,family,house,firms); stats and regional
                        always
+        homes=off      LOCATION_CHOICE 'off' in every run: families choose homes without regard to commuting time (needs
+                       out=)
+        decay=X        HIRING_TIME_DECAY and HIRING_WITHIN_DECAY times X in every run (needs out=)
     python runner_enmu.py conferir [acceptance=X] [out=DIR]   finished runs, identity with the reference before
                                                               START-01
 
@@ -57,6 +62,8 @@ CITIES = ['PORTO ALEGRE', 'BRASILIA', 'FORTALEZA', 'CURITIBA', 'BELEM', 'GOIANIA
           'BAIXADA SANTISTA', 'TERESINA', 'FLORIANOPOLIS']
 AREA_CITIES = ['TERESINA']
 FUTURES = ['padrao', 'otimizado']
+# Run only when named in scenarios=, trips weights only
+EXTRA = ['otimizado_externo']
 ACCEPTANCE = 'census2022'
 SAVE_DEFAULT = ['agents', 'family', 'house', 'firms']
 SAVE_NAMES = {'agents', 'family', 'house', 'firms', 'sales', 'neighbourhood', 'grave', 'head', 'banks'}
@@ -88,6 +95,9 @@ def add_scenarios():
         for s in names[weights]:
             R.SCENARIOS[s] = {'TRANSPORT_WEIGHTS': weights, 'TRANSPORT_SCHEDULE': None}
             R.REFERENCE[s] = 'base' + suffix
+    for s in EXTRA:
+        R.SCENARIOS[s] = {'TRANSPORT_WEIGHTS': 'trips', 'TRANSPORT_SCHEDULE': None}
+        R.REFERENCE[s] = 'base'
     return names
 
 
@@ -97,10 +107,13 @@ def city_params(scenario, city, start=START):
     if name == 'base':
         return {}
     row = pd.read_csv('input/enmu_investment.csv', sep=';').set_index('acp').loc[city]
+    external = name == 'otimizado_externo'
+    if external:
+        name = 'otimizado'
     p = {'TRANSPORT_FUTURE': name, 'TRANSPORT_SCHEDULE': linear_phase_in(start, YEARS)}
     if name == 'otimizado':
         p['FARE_INCOME_SHARE_FUTURE'] = R.conf.PARAMS['FARE_INCOME_SHARE'] * row.fare_otimizado / row.fare_padrao
-        p['FARE_SUBSIDY'] = 'gap'
+        p['FARE_SUBSIDY'] = 'external' if external else 'gap'
     return p
 
 
@@ -123,7 +136,8 @@ def check_inputs(cities):
 
 def options(args):
     opts = {'cities': ','.join(CITIES), 'part': '1/1', 'seeds': str(R.RUNS), 'area': '1', 'acceptance': ACCEPTANCE,
-            'save': ','.join(SAVE_DEFAULT), 'out': ''}
+            'save': ','.join(SAVE_DEFAULT), 'out': '', 'scenarios': ','.join(['base'] + FUTURES),
+            'homes': '', 'decay': '1'}
     for a in args:
         key, sep, v = a.partition('=')
         if not sep or key not in opts:
@@ -133,12 +147,32 @@ def options(args):
     unknown = set(cities) - set(CITIES)
     if unknown:
         sys.exit('Unknown areas {}. Areas: {}'.format(sorted(unknown), ', '.join(CITIES)))
+    scenarios = opts['scenarios'].split(',')
+    unknown = set(scenarios) - set(['base'] + FUTURES + EXTRA)
+    if unknown:
+        sys.exit('Unknown scenarios {}. Scenarios: {}'.format(sorted(unknown), ', '.join(['base'] + FUTURES + EXTRA)))
+    if opts['homes'] not in ('', 'off'):
+        sys.exit("homes must be off, or left out")
+    opts['decay'] = float(opts['decay'])
+    if opts['decay'] <= 0:
+        sys.exit('decay must be above 0')
+    if (opts['homes'] or opts['decay'] != 1) and not opts['out']:
+        sys.exit('homes= and decay= need their own out= folder')
     k, n = (int(x) for x in opts['part'].split('/'))
     if not 1 <= k <= n:
         sys.exit('part must be K/N with 1 <= K <= N')
     opts.update(cities=[c for c in CITIES if c in cities], k=k, n=n, seeds=int(opts['seeds']), area=opts['area'] != '0',
-                save=save_list(opts['save']))
+                save=save_list(opts['save']), scenarios=scenarios)
     return opts
+
+
+def variant_params(homes, decay):
+    """The settings of homes= and decay=, the same in every scenario"""
+    p = {'LOCATION_CHOICE': 'off'} if homes == 'off' else {}
+    if decay != 1:
+        for key in ('HIRING_TIME_DECAY', 'HIRING_WITHIN_DECAY'):
+            p[key] = {acp: None if v is None else v * decay for acp, v in R.conf.PARAMS[key].items()}
+    return p
 
 
 def root_of(acceptance, out=''):
@@ -208,6 +242,8 @@ if __name__ == '__main__':
         os.environ[SAVE_ENV] = ','.join(o['save']) or 'none'
         R.conf.RUN['SAVE_DATA'] = o['save']
         names = add_scenarios()
+        names['trips'] = o['scenarios']
+        names['area'] = [s + '_area' for s in o['scenarios'] if s not in EXTRA]
         check_inputs(o['cities'])
         root = root_of(o['acceptance'], o['out'])
         items = queue(names, o['cities'], list(range(o['seeds'])), o['area'])
@@ -219,7 +255,8 @@ if __name__ == '__main__':
         handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s'))
         logging.getLogger().addHandler(handler)
         logger.info('areas %s, part %d/%d, %d runs', ','.join(o['cities']), o['k'], o['n'], len(items))
-        run(root, items, int(sys.argv[2]), manifest_dir, dict(COMMUTE_ACCEPTANCE=o['acceptance']))
+        run(root, items, int(sys.argv[2]), manifest_dir,
+            dict(COMMUTE_ACCEPTANCE=o['acceptance'], **variant_params(o['homes'], o['decay'])))
         R.conferir(root, datetime.date(START, 1, 1))
     else:
         sys.exit(__doc__)

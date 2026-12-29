@@ -6,6 +6,8 @@ Paired effects of the ENMU batch (runner_enmu.py): every scenario against its re
 Effects (same area, same seed):
     rede_padrao    padrao - base          the Padrao network
     rede_otimizado otimizado - base       the Otimizado network and fare
+    rede_otimizado_externo  otimizado_externo - base       the same, the fare subsidy paid from outside the area
+    pagador_externo         otimizado_externo - otimizado  the payer alone
 With the _area scenarios (Teresina) the same effects with area weights, suffix _area.
 Windows: 2024-2030 (network phase-in, first half), 2031-2037 (second half), 2038-2039 (network complete).
 Monthly stats.csv rows are averaged over the window; the parquet files hold January snapshots, averaged over the
@@ -41,7 +43,8 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else 'output/enmu2026_rede_census2022'
 OUT = os.path.join(ROOT, 'analise')
 STATS_COLUMNS = OUTPUT_DATA_SPEC['stats']['columns']
 WINDOWS = {'2024-30': (2024, 2030), '2031-37': (2031, 2037), '2038-39': (2038, 2039)}
-EFFECTS = {'rede_padrao': ('padrao', 'base'), 'rede_otimizado': ('otimizado', 'base')}
+EFFECTS = {'rede_padrao': ('padrao', 'base'), 'rede_otimizado': ('otimizado', 'base'),
+           'rede_otimizado_externo': ('otimizado_externo', 'base'), 'pagador_externo': ('otimizado_externo', 'otimizado')}
 AP_YEARS = (2038, 2039)
 
 # Metric: (source, kind). kind 'pct' = percent of the reference, 'pt' = rate difference x 100, 'diff' = difference
@@ -249,7 +252,9 @@ def main():
                 if s != a + suffix or (b + suffix, city, i) not in r:
                     continue
                 va, vb = cache[(s, city, i)], cache[(b + suffix, city, i)]
-                shift = network_shift(r[(b + suffix, city, i)], city, 'area' if suffix else 'trips', a)
+                # Both scenarios of pagador_externo have the same network
+                shift = (network_shift(r[(b + suffix, city, i)], city, 'area' if suffix else 'trips',
+                                       a.replace('_externo', '')) if b == 'base' else {w: 0.0 for w in WINDOWS})
                 for (m, w), x in va.items():
                     if m == 'minutes_no_car_network':
                         delta = shift[w]
@@ -296,7 +301,7 @@ def main():
     aps, sp = [], []
     for (s, city, i), d in sorted(r.items()):
         for suffix in ('', '_area'):
-            for fut in ('padrao', 'otimizado'):
+            for fut in ('padrao', 'otimizado', 'otimizado_externo'):
                 if s != fut + suffix or ('base' + suffix, city, i) not in r:
                     continue
                 if not all(os.path.exists(os.path.join(p, 'houses.parquet')) for p in (d, r[('base' + suffix, city, i)])):
